@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useRef, useEffect } from 'react'
+import React, { useState, useRef, useEffect, useCallback } from 'react'
 import type { Survey, Session, Question } from '@/payload-types'
 
 interface Message {
@@ -19,39 +19,73 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
   const [messages, setMessages] = useState<Message[]>([])
   const [inputValue, setInputValue] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  const [isLoadingHistory, setIsLoadingHistory] = useState(true)
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(session.currentQuestionIndex || 0)
   const [isCompleted, setIsCompleted] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const hasInitialized = useRef(false)
   
   const questions = survey.questions as Question[] || []
   const currentQuestion = questions[currentQuestionIndex]
+
+  // Load existing chat history on mount (for session resume)
+  const loadChatHistory = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/sessions/${sessionId}/history`)
+      if (response.ok) {
+        const data = await response.json()
+        if (data.messages && data.messages.length > 0) {
+          setMessages(data.messages.map((m: { role: string; content: string; timestamp: string }) => ({
+            role: m.role as 'ai' | 'user',
+            content: m.content,
+            timestamp: new Date(m.timestamp),
+          })))
+          setCurrentQuestionIndex(data.currentQuestionIndex || 0)
+          return true // History loaded
+        }
+      }
+    } catch (error) {
+      console.error('Failed to load chat history:', error)
+    }
+    return false // No history
+  }, [sessionId])
 
   // Scroll to bottom when messages change
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
-  // Initialize with first question
+  // Initialize chat - either resume or start fresh
   useEffect(() => {
-    if (messages.length === 0 && currentQuestion) {
-      // Simulate AI asking the first question
-      setMessages([{
-        role: 'ai',
-        content: getInitialGreeting(),
-        timestamp: new Date(),
-      }])
+    if (hasInitialized.current) return
+    hasInitialized.current = true
+
+    const initializeChat = async () => {
+      setIsLoadingHistory(true)
+      const hasHistory = await loadChatHistory()
+      setIsLoadingHistory(false)
       
-      // After greeting, ask first question
-      setTimeout(() => {
-        setMessages(prev => [...prev, {
+      if (!hasHistory && currentQuestion) {
+        // Fresh start - show greeting and first question
+        setMessages([{
           role: 'ai',
-          content: currentQuestion.text,
+          content: getInitialGreeting(),
           timestamp: new Date(),
         }])
-      }, 1000)
+        
+        setTimeout(() => {
+          setMessages(prev => [...prev, {
+            role: 'ai',
+            content: currentQuestion.text,
+            timestamp: new Date(),
+          }])
+        }, 1000)
+      }
     }
-  }, [])
+    
+    initializeChat()
+  }, [loadChatHistory, currentQuestion])
 
   const getInitialGreeting = () => {
     return `Hello! Thank you for participating in this interview about "${survey.title}". I'll be asking you some questions, and feel free to share as much detail as you're comfortable with. Let's begin!`
@@ -201,39 +235,52 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
 
       {/* Messages */}
       <div className="messages-container">
-        {messages.map((message, index) => (
-          <div 
-            key={index} 
-            className={`message ${message.role === 'ai' ? 'message-ai' : 'message-user'}`}
-          >
-            {message.role === 'ai' && (
-              <div className="avatar">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                </svg>
+        {isLoadingHistory ? (
+          <div className="loading-history">
+            <div className="typing-indicator">
+              <span className="typing-dot"></span>
+              <span className="typing-dot"></span>
+              <span className="typing-dot"></span>
+            </div>
+            <p>Loading your conversation...</p>
+          </div>
+        ) : (
+          <>
+            {messages.map((message, index) => (
+              <div 
+                key={index} 
+                className={`message ${message.role === 'ai' ? 'message-ai' : 'message-user'}`}
+              >
+                {message.role === 'ai' && (
+                  <div className="avatar">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                    </svg>
+                  </div>
+                )}
+                <div className={message.role === 'ai' ? 'chat-bubble-ai' : 'chat-bubble-user'}>
+                  {message.content}
+                </div>
+              </div>
+            ))}
+            
+            {isLoading && (
+              <div className="message message-ai">
+                <div className="avatar">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                  </svg>
+                </div>
+                <div className="chat-bubble-ai">
+                  <div className="typing-indicator">
+                    <span className="typing-dot"></span>
+                    <span className="typing-dot"></span>
+                    <span className="typing-dot"></span>
+                  </div>
+                </div>
               </div>
             )}
-            <div className={message.role === 'ai' ? 'chat-bubble-ai' : 'chat-bubble-user'}>
-              {message.content}
-            </div>
-          </div>
-        ))}
-        
-        {isLoading && (
-          <div className="message message-ai">
-            <div className="avatar">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              </svg>
-            </div>
-            <div className="chat-bubble-ai">
-              <div className="typing-indicator">
-                <span className="typing-dot"></span>
-                <span className="typing-dot"></span>
-                <span className="typing-dot"></span>
-              </div>
-            </div>
-          </div>
+          </>
         )}
         
         <div ref={messagesEndRef} />
@@ -389,6 +436,54 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
         .skip-button:disabled {
           opacity: 0.5;
           cursor: not-allowed;
+        }
+
+        .loading-history {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          height: 100%;
+          gap: 1rem;
+        }
+
+        .loading-history p {
+          color: var(--text-secondary);
+          font-size: var(--text-sm);
+        }
+
+        /* Mobile responsiveness */
+        @media (max-width: 640px) {
+          .chat-header {
+            padding: 0.75rem 1rem;
+          }
+
+          .header-content {
+            flex-direction: column;
+            gap: 0.5rem;
+            align-items: flex-start;
+          }
+
+          .chat-header h1 {
+            font-size: var(--text-base);
+          }
+
+          .messages-container {
+            padding: 1rem;
+          }
+
+          .input-container {
+            padding: 0.75rem 1rem;
+          }
+
+          .message-input {
+            min-height: 44px;
+          }
+
+          .send-button {
+            width: 44px;
+            height: 44px;
+          }
         }
       `}</style>
     </div>
