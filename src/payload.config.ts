@@ -9,6 +9,8 @@ import { Users } from './collections/Users'
 import { Media } from './collections/Media'
 import { Surveys } from './collections/Surveys'
 import { Questions } from './collections/Questions'
+import { Sessions } from './collections/Sessions'
+import { Responses } from './collections/Responses'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -20,20 +22,16 @@ export default buildConfig({
       baseDir: path.resolve(dirname),
     },
   },
-  collections: [Users, Media, Surveys, Questions],
+  collections: [Users, Media, Surveys, Questions, Sessions, Responses],
   editor: lexicalEditor(),
-  secret: process.env.PAYLOAD_SECRET || '',
+  secret: process.env.PAYLOAD_SECRET || 'PLEASE-CHANGE-ME-FOR-PRODUCTION',
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),
   },
   db: postgresAdapter({
     pool: {
-      connectionString: process.env.DATABASE_URL || '',
-      ssl: {
-        rejectUnauthorized: false, // For Supabase
-      },
+      connectionString: process.env.DATABASE_URL,
     },
   }),
   sharp,
-  plugins: [],
 })

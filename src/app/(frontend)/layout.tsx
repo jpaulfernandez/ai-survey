@@ -2,8 +2,8 @@ import React from 'react'
 import './styles.css'
 
 export const metadata = {
-  description: 'A blank template using Payload in a Next.js app.',
-  title: 'Payload Blank Template',
+  description: 'AI-Assisted Interview Survey Web Application',
+  title: 'AI Interview Survey',
 }
 
 export default async function RootLayout(props: { children: React.ReactNode }) {

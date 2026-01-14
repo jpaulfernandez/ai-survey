@@ -7,6 +7,11 @@ export const Surveys: CollectionConfig = {
     useAsTitle: 'title',
     defaultColumns: ['title', 'status', 'updatedAt'],
     description: 'Manage AI-assisted interview surveys',
+    components: {
+      edit: {
+        PreviewButton: '/components/admin/PublicLinkDisplay',
+      },
+    },
   },
   access: {
     read: () => true, // Public read for frontend

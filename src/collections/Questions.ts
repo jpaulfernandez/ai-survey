@@ -107,6 +107,9 @@ export const Questions: CollectionConfig = {
       ],
       admin: {
         description: 'AI Behavior: Profiling = No probing | Open-Ended = Up to 2 follow-ups | Scale = Probe neutral responses',
+        components: {
+          afterInput: ['/components/admin/CategoryHelp'],
+        },
       },
     },
   ],

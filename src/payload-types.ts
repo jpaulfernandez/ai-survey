@@ -71,6 +71,8 @@ export interface Config {
     media: Media;
     surveys: Survey;
     questions: Question;
+    sessions: Session;
+    responses: Response;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -82,6 +84,8 @@ export interface Config {
     media: MediaSelect<false> | MediaSelect<true>;
     surveys: SurveysSelect<false> | SurveysSelect<true>;
     questions: QuestionsSelect<false> | QuestionsSelect<true>;
+    sessions: SessionsSelect<false> | SessionsSelect<true>;
+    responses: ResponsesSelect<false> | ResponsesSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -245,6 +249,123 @@ export interface Question {
   createdAt: string;
 }
 /**
+ * Interview sessions from respondents
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "sessions".
+ */
+export interface Session {
+  id: number;
+  /**
+   * Unique session identifier
+   */
+  sessionId?: string | null;
+  /**
+   * Survey being taken
+   */
+  survey: number | Survey;
+  /**
+   * Session status
+   */
+  status: 'in_progress' | 'completed' | 'abandoned';
+  /**
+   * Current question in the survey flow
+   */
+  currentQuestionIndex?: number | null;
+  /**
+   * Number of follow-ups for current question
+   */
+  followUpCount?: number | null;
+  /**
+   * Whether respondent consented to AI interview
+   */
+  consentGiven?: boolean | null;
+  /**
+   * When consent was given
+   */
+  consentTimestamp?: string | null;
+  /**
+   * Respondent email (if collected)
+   */
+  respondentEmail?: string | null;
+  /**
+   * Auto-calculated based on response word counts
+   */
+  qualityTag?: ('high' | 'medium' | 'low') | null;
+  /**
+   * AI-generated summary of the session (3-5 sentences)
+   */
+  aiSummary?: string | null;
+  /**
+   * AI detected contradictions in responses
+   */
+  hasContradictions?: boolean | null;
+  /**
+   * Last activity timestamp for abandonment detection
+   */
+  lastActivityAt?: string | null;
+  /**
+   * When the session was completed
+   */
+  completedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Individual responses to survey questions
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "responses".
+ */
+export interface Response {
+  id: number;
+  /**
+   * Parent session
+   */
+  session: number | Session;
+  /**
+   * Question being answered
+   */
+  question: number | Question;
+  /**
+   * First answer given by respondent
+   */
+  originalAnswer?: string | null;
+  /**
+   * Last answer after any follow-ups
+   */
+  finalAnswer?: string | null;
+  /**
+   * Number of AI follow-up questions asked
+   */
+  followUpCount?: number | null;
+  /**
+   * Whether this question was skipped
+   */
+  skipped?: boolean | null;
+  /**
+   * Full chat transcript for this question
+   */
+  chatLog?:
+    | {
+        role: 'ai' | 'user';
+        content: string;
+        timestamp: string;
+        id?: string | null;
+      }[]
+    | null;
+  /**
+   * Word count of final answer (for quality scoring)
+   */
+  wordCount?: number | null;
+  /**
+   * Quality assessment of this specific response
+   */
+  qualityFlag?: ('valid' | 'low_quality' | 'gibberish') | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
@@ -283,6 +404,14 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'questions';
         value: number | Question;
+      } | null)
+    | ({
+        relationTo: 'sessions';
+        value: number | Session;
+      } | null)
+    | ({
+        relationTo: 'responses';
+        value: number | Response;
       } | null);
   globalSlug?: string | null;
   user: {
@@ -399,6 +528,51 @@ export interface QuestionsSelect<T extends boolean = true> {
       };
   required?: T;
   category?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "sessions_select".
+ */
+export interface SessionsSelect<T extends boolean = true> {
+  sessionId?: T;
+  survey?: T;
+  status?: T;
+  currentQuestionIndex?: T;
+  followUpCount?: T;
+  consentGiven?: T;
+  consentTimestamp?: T;
+  respondentEmail?: T;
+  qualityTag?: T;
+  aiSummary?: T;
+  hasContradictions?: T;
+  lastActivityAt?: T;
+  completedAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "responses_select".
+ */
+export interface ResponsesSelect<T extends boolean = true> {
+  session?: T;
+  question?: T;
+  originalAnswer?: T;
+  finalAnswer?: T;
+  followUpCount?: T;
+  skipped?: T;
+  chatLog?:
+    | T
+    | {
+        role?: T;
+        content?: T;
+        timestamp?: T;
+        id?: T;
+      };
+  wordCount?: T;
+  qualityFlag?: T;
   updatedAt?: T;
   createdAt?: T;
 }
