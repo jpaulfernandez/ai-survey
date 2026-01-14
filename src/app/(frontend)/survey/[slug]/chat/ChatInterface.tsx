@@ -22,11 +22,11 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
   const [isLoadingHistory, setIsLoadingHistory] = useState(true)
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(session.currentQuestionIndex || 0)
   const [isCompleted, setIsCompleted] = useState(false)
+  const [questions, setQuestions] = useState<Question[]>([])
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const hasInitialized = useRef(false)
   
-  const questions = survey.questions as Question[] || []
   const currentQuestion = questions[currentQuestionIndex]
 
   // Load existing chat history on mount (for session resume)
@@ -56,9 +56,41 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
+  // Fetch questions on mount
+  useEffect(() => {
+    const fetchQuestions = async () => {
+      try {
+        // Check if questions are already populated (objects vs IDs)
+        const surveyQuestions = survey.questions as any[] || []
+        const hasPopulatedQuestions = surveyQuestions.length > 0 && 
+          typeof surveyQuestions[0] === 'object' && 
+          surveyQuestions[0].text
+
+        if (hasPopulatedQuestions) {
+          // Sort by order field
+          const sorted = [...surveyQuestions].sort((a, b) => (a.order || 0) - (b.order || 0))
+          setQuestions(sorted as Question[])
+        } else {
+          // Fetch questions for this survey
+          const response = await fetch(`/api/questions?survey=${survey.id}`)
+          if (response.ok) {
+            const data = await response.json()
+            const sorted = (data.docs || []).sort((a: Question, b: Question) => 
+              (a.order || 0) - (b.order || 0)
+            )
+            setQuestions(sorted)
+          }
+        }
+      } catch (error) {
+        console.error('Failed to fetch questions:', error)
+      }
+    }
+    fetchQuestions()
+  }, [survey.id, survey.questions])
+
   // Initialize chat - either resume or start fresh
   useEffect(() => {
-    if (hasInitialized.current) return
+    if (hasInitialized.current || questions.length === 0) return
     hasInitialized.current = true
 
     const initializeChat = async () => {
@@ -66,7 +98,8 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
       const hasHistory = await loadChatHistory()
       setIsLoadingHistory(false)
       
-      if (!hasHistory && currentQuestion) {
+      const firstQuestion = questions[currentQuestionIndex]
+      if (!hasHistory && firstQuestion) {
         // Fresh start - show greeting and first question
         setMessages([{
           role: 'ai',
@@ -77,7 +110,7 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
         setTimeout(() => {
           setMessages(prev => [...prev, {
             role: 'ai',
-            content: currentQuestion.text,
+            content: firstQuestion.text,
             timestamp: new Date(),
           }])
         }, 1000)
@@ -85,7 +118,7 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
     }
     
     initializeChat()
-  }, [loadChatHistory, currentQuestion])
+  }, [loadChatHistory, questions, currentQuestionIndex])
 
   const getInitialGreeting = () => {
     return `Hello! Thank you for participating in this interview about "${survey.title}". I'll be asking you some questions, and feel free to share as much detail as you're comfortable with. Let's begin!`
