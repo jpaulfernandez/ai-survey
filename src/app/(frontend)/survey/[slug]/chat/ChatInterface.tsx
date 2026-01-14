@@ -95,18 +95,30 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
     if (!inputValue.trim() || isLoading || !currentQuestion) return
 
     const userMessage = inputValue.trim()
+    
+    // Input length validation
+    if (userMessage.length > 2000) {
+      setMessages(prev => [...prev, {
+        role: 'ai',
+        content: "Your response is quite long! Please try to keep it under 2000 characters.",
+        timestamp: new Date(),
+      }])
+      return
+    }
+
     setInputValue('')
     setIsLoading(true)
 
     // Add user message
-    setMessages(prev => [...prev, {
-      role: 'user',
+    const newMessages = [...messages, {
+      role: 'user' as const,
       content: userMessage,
       timestamp: new Date(),
-    }])
+    }]
+    setMessages(newMessages)
 
     try {
-      // Send to AI chat endpoint
+      // Send to AI chat endpoint with streaming
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -119,22 +131,69 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
           researchObjective: survey.researchObjective,
           questionCategory: currentQuestion.category,
           questionText: currentQuestion.text,
+          conversationHistory: messages.slice(-6).map(m => ({ role: m.role, content: m.content })),
         }),
       })
 
-      if (!response.ok) throw new Error('Chat failed')
+      if (!response.ok) {
+        const errorData = await response.json()
+        throw new Error(errorData.error || 'Chat failed')
+      }
 
-      const data = await response.json()
+      // Handle SSE streaming
+      const reader = response.body?.getReader()
+      if (!reader) throw new Error('No reader available')
 
-      // Add AI response
+      const decoder = new TextDecoder()
+      let streamedResponse = ''
+      let moveToNext = false
+
+      // Add placeholder for streaming AI response
       setMessages(prev => [...prev, {
         role: 'ai',
-        content: data.response,
+        content: '',
         timestamp: new Date(),
       }])
 
-      // Check if we should move to next question
-      if (data.moveToNext) {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        const chunk = decoder.decode(value)
+        const lines = chunk.split('\n')
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            try {
+              const data = JSON.parse(line.slice(6))
+              
+              if (data.chunk) {
+                streamedResponse += data.chunk
+                // Update the last AI message with streamed content
+                setMessages(prev => {
+                  const updated = [...prev]
+                  if (updated.length > 0 && updated[updated.length - 1].role === 'ai') {
+                    updated[updated.length - 1] = {
+                      ...updated[updated.length - 1],
+                      content: streamedResponse,
+                    }
+                  }
+                  return updated
+                })
+              }
+
+              if (data.done) {
+                moveToNext = data.moveToNext
+              }
+            } catch (e) {
+              // Skip invalid JSON
+            }
+          }
+        }
+      }
+
+      // Handle next question
+      if (moveToNext) {
         if (currentQuestionIndex + 1 < questions.length) {
           const nextIndex = currentQuestionIndex + 1
           setCurrentQuestionIndex(nextIndex)
@@ -164,7 +223,7 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
       console.error('Chat error:', error)
       setMessages(prev => [...prev, {
         role: 'ai',
-        content: "I apologize, but I encountered an issue. Let me try again. Could you please repeat your response?",
+        content: error instanceof Error && error.message ? error.message : "I apologize, but I encountered an issue. Let me try again. Could you please repeat your response?",
         timestamp: new Date(),
       }])
     } finally {
