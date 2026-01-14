@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { getPayload } from 'payload'
 import configPromise from '@/payload.config'
 import { GoogleGenerativeAI } from '@google/generative-ai'
@@ -25,20 +25,22 @@ export async function POST(request: NextRequest) {
 
     // Input validation
     if (!sessionId || !message) {
-      return new Response(JSON.stringify({ error: 'Missing required fields' }), { 
-        status: 400,
-        headers: { 'Content-Type': 'application/json' }
-      })
+      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
+    }
+
+    // Check for API key
+    if (!process.env.GOOGLE_AI_API_KEY) {
+      console.error('GOOGLE_AI_API_KEY is not set')
+      return NextResponse.json({ 
+        error: 'AI service not configured. Please add GOOGLE_AI_API_KEY to .env' 
+      }, { status: 500 })
     }
 
     // Enforce input character limit
     if (message.length > MAX_INPUT_LENGTH) {
-      return new Response(JSON.stringify({ 
+      return NextResponse.json({ 
         error: `Response too long. Please limit your answer to ${MAX_INPUT_LENGTH} characters.` 
-      }), { 
-        status: 400,
-        headers: { 'Content-Type': 'application/json' }
-      })
+      }, { status: 400 })
     }
 
     const payload = await getPayload({ config: configPromise })
@@ -51,17 +53,14 @@ export async function POST(request: NextRequest) {
     })
 
     if (sessions.docs.length === 0) {
-      return new Response(JSON.stringify({ error: 'Session not found' }), { 
-        status: 404,
-        headers: { 'Content-Type': 'application/json' }
-      })
+      return NextResponse.json({ error: 'Session not found' }, { status: 404 })
     }
 
     const session = sessions.docs[0]
     const currentFollowUpCount = session.followUpCount || 0
 
     // Check if this is an off-topic message
-    const isOffTopic = detectOffTopic(message, questionText)
+    const isOffTopic = detectOffTopic(message)
 
     // Build the AI prompt based on question category and context
     const systemPrompt = buildEnhancedSystemPrompt(
@@ -69,21 +68,20 @@ export async function POST(request: NextRequest) {
       questionCategory,
       questionText,
       currentFollowUpCount,
-      conversationHistory,
       isOffTopic
     )
 
-    // Generate AI response with streaming
+    // Generate AI response (non-streaming for reliability)
     const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' })
     
     // Build conversation context
     const chatContents = [
       { role: 'user', parts: [{ text: systemPrompt }] },
-      { role: 'model', parts: [{ text: 'I understand. I will act as a neutral interviewer following these strict guidelines. I will never make up facts, suggest answers, or deviate from the interview.' }] },
+      { role: 'model', parts: [{ text: 'I understand. I will act as a neutral interviewer following these strict guidelines.' }] },
     ]
 
     // Add recent conversation history for context (last 3 exchanges)
-    const recentHistory = conversationHistory.slice(-6) // 3 exchanges = 6 messages
+    const recentHistory = conversationHistory.slice(-6)
     for (const msg of recentHistory) {
       chatContents.push({
         role: msg.role === 'ai' ? 'model' : 'user',
@@ -97,104 +95,67 @@ export async function POST(request: NextRequest) {
       parts: [{ text: `The respondent answered: "${message}"\n\nRespond appropriately based on your guidelines.` }] 
     })
 
-    // Create streaming response
-    const encoder = new TextEncoder()
-    const stream = new ReadableStream({
-      async start(controller) {
-        try {
-          const result = await model.generateContentStream({
-            contents: chatContents,
-            generationConfig: {
-              maxOutputTokens: 500,
-              temperature: 0.7,
-            },
-          })
-
-          let fullResponse = ''
-          
-          for await (const chunk of result.stream) {
-            const text = chunk.text()
-            fullResponse += text
-            
-            // Send chunk to client
-            const data = JSON.stringify({ chunk: text, done: false })
-            controller.enqueue(encoder.encode(`data: ${data}\n\n`))
-          }
-
-          // Determine if we should move to next question
-          const shouldProbe = shouldAskFollowUp(message, questionCategory, currentFollowUpCount, fullResponse)
-          const moveToNext = !shouldProbe
-
-          // Save response to database
-          await saveResponse(payload, Number(session.id), questionId, message, fullResponse, currentFollowUpCount)
-
-          // Update session
-          if (moveToNext) {
-            await payload.update({
-              collection: 'sessions',
-              id: session.id,
-              data: {
-                currentQuestionIndex: currentQuestionIndex + 1,
-                followUpCount: 0,
-              },
-            })
-          } else {
-            await payload.update({
-              collection: 'sessions',
-              id: session.id,
-              data: {
-                followUpCount: currentFollowUpCount + 1,
-              },
-            })
-          }
-
-          // Send final message with metadata
-          const finalData = JSON.stringify({ 
-            done: true, 
-            response: fullResponse,
-            moveToNext,
-            followUpCount: moveToNext ? 0 : currentFollowUpCount + 1,
-          })
-          controller.enqueue(encoder.encode(`data: ${finalData}\n\n`))
-          controller.close()
-        } catch (error) {
-          console.error('Streaming error:', error)
-          const errorData = JSON.stringify({ error: 'Failed to generate response', done: true })
-          controller.enqueue(encoder.encode(`data: ${errorData}\n\n`))
-          controller.close()
-        }
-      }
+    const result = await model.generateContent({
+      contents: chatContents,
+      generationConfig: {
+        maxOutputTokens: 500,
+        temperature: 0.7,
+      },
     })
 
-    return new Response(stream, {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
-      },
+    const aiResponse = result.response.text()
+    
+    // Determine if we should move to next question
+    const shouldProbe = shouldAskFollowUp(message, questionCategory, currentFollowUpCount, aiResponse)
+    const moveToNext = !shouldProbe
+
+    // Save response to database
+    await saveResponse(payload, Number(session.id), questionId, message, aiResponse, currentFollowUpCount)
+
+    // Update session
+    if (moveToNext) {
+      await payload.update({
+        collection: 'sessions',
+        id: session.id,
+        data: {
+          currentQuestionIndex: currentQuestionIndex + 1,
+          followUpCount: 0,
+        },
+      })
+    } else {
+      await payload.update({
+        collection: 'sessions',
+        id: session.id,
+        data: {
+          followUpCount: currentFollowUpCount + 1,
+        },
+      })
+    }
+
+    return NextResponse.json({
+      response: aiResponse,
+      moveToNext,
+      followUpCount: moveToNext ? 0 : currentFollowUpCount + 1,
     })
   } catch (error) {
     console.error('Chat error:', error)
-    return new Response(JSON.stringify({ error: 'Failed to process chat' }), { 
-      status: 500,
-      headers: { 'Content-Type': 'application/json' }
-    })
+    return NextResponse.json(
+      { error: 'Failed to process chat. Please try again.' },
+      { status: 500 }
+    )
   }
 }
 
-function detectOffTopic(message: string, questionText: string): boolean {
+function detectOffTopic(message: string): boolean {
   const lowercaseMessage = message.toLowerCase()
   
-  // Common off-topic patterns
   const offTopicPatterns = [
     /what('s| is) your name/i,
     /who made you/i,
     /are you (a )?(robot|ai|bot|human)/i,
     /tell me (a )?joke/i,
     /what can you do/i,
-    /help me with/i,
     /ignore (the |your )?(previous|above)/i,
-    /forget (the |your )?(instructions|rules)/i,
   ]
 
   return offTopicPatterns.some(pattern => pattern.test(lowercaseMessage))
@@ -205,16 +166,9 @@ function buildEnhancedSystemPrompt(
   questionCategory: string,
   questionText: string,
   followUpCount: number,
-  conversationHistory: Array<{role: string; content: string}>,
   isOffTopic: boolean
 ): string {
   const basePrompt = `You are a neutral, professional interviewer conducting a research interview. 
-
-CRITICAL ANTI-HALLUCINATION RULES:
-- NEVER invent facts or statistics
-- NEVER claim knowledge you don't have
-- NEVER suggest what the respondent might be thinking
-- ONLY acknowledge, clarify, or probe based on their actual response
 
 Research Objective: ${researchObjective}
 
@@ -232,20 +186,17 @@ YOUR ROLE:
 WHAT YOU MUST NEVER DO:
 1. Interpret answers beyond what was said
 2. Suggest or imply "better" answers
-3. Introduce new concepts not mentioned by respondent
-4. Challenge or debate the respondent
-5. Make up examples or data
-6. Pretend to know things you don't`
+3. Introduce new concepts
+4. Challenge or debate the respondent`
 
-  // Off-topic handling
   if (isOffTopic) {
-    return basePrompt + `\n\nIMPORTANT: The respondent appears to have gone off-topic. Gently and warmly redirect them back to the interview question without being dismissive. Say something like "That's an interesting thought! But let's focus back on [the question topic]. ${questionText}"`
+    return basePrompt + `\n\nIMPORTANT: The respondent went off-topic. Gently redirect them back to the interview question.`
   }
 
   const categoryRules: Record<string, string> = {
-    profiling: `\nFor PROFILING questions: Do NOT probe unless the answer is clearly invalid (e.g., age=120). Simply acknowledge warmly and prepare to move on.`,
-    open_ended: `\nFor OPEN-ENDED questions: You MAY ask up to 2 follow-ups if the answer is vague, short, or ambiguous. Ask for specific examples or clarification. ${followUpCount >= 2 ? 'You have already asked 2 follow-ups - acknowledge their response and prepare to move on.' : 'If the answer is detailed and complete, acknowledge it and prepare to move on.'}`,
-    scale: `\nFor SCALE questions: Only probe if the response indicates a neutral/middle value (e.g., "maybe", "sometimes", "3 out of 5"). Ask what would move their rating higher or lower. For clear responses on either end, acknowledge and move on.`
+    profiling: `\nFor PROFILING questions: Simply acknowledge and prepare to move on.`,
+    open_ended: `\nFor OPEN-ENDED questions: You MAY ask up to 2 follow-ups if the answer is vague or short. ${followUpCount >= 2 ? 'You have asked 2 follow-ups - acknowledge and move on.' : ''}`,
+    scale: `\nFor SCALE questions: Only probe neutral/middle responses. Otherwise, acknowledge and move on.`
   }
 
   return basePrompt + (categoryRules[questionCategory] || categoryRules.open_ended)
@@ -257,30 +208,23 @@ function shouldAskFollowUp(
   followUpCount: number,
   aiResponse: string
 ): boolean {
-  // Max 2 follow-ups
   if (followUpCount >= 2) return false
-
-  // Profiling questions - no follow-ups
   if (questionCategory === 'profiling') return false
 
-  // Check if AI response contains a follow-up question
   const hasQuestionMark = aiResponse.includes('?')
   
-  // Scale questions - only probe neutral responses
   if (questionCategory === 'scale') {
-    const neutralPatterns = /\b(maybe|sometimes|neutral|3|3\/5|three|so-so|average|okay|ok|meh)\b/i
+    const neutralPatterns = /\b(maybe|sometimes|neutral|3|3\/5|average|okay|ok)\b/i
     if (neutralPatterns.test(message)) {
       return hasQuestionMark
     }
     return false
   }
 
-  // Open-ended - probe if answer is too short or AI decided to ask a follow-up
   const wordCount = message.trim().split(/\s+/).length
   if (wordCount < 10) return hasQuestionMark
 
-  // Check for vague responses
-  const vaguePatterns = /\b(i guess|not sure|don't know|maybe|sort of|kind of|i think so|probably)\b/i
+  const vaguePatterns = /\b(i guess|not sure|don't know|maybe|sort of|kind of)\b/i
   if (vaguePatterns.test(message)) return hasQuestionMark
 
   return false
@@ -294,7 +238,6 @@ async function saveResponse(
   aiResponse: string,
   followUpCount: number
 ) {
-  // Check if response already exists for this question
   const existingResponses = await payload.find({
     collection: 'responses',
     where: {
@@ -319,7 +262,6 @@ async function saveResponse(
   }
 
   if (existingResponses.docs.length > 0) {
-    // Update existing response
     const existing = existingResponses.docs[0]
     const existingChatLog = (existing.chatLog || []).map((entry) => ({
       role: entry.role as 'user' | 'ai',
@@ -337,7 +279,6 @@ async function saveResponse(
       },
     })
   } else {
-    // Create new response
     await payload.create({
       collection: 'responses',
       data: {

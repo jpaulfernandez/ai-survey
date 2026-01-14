@@ -100,20 +100,19 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
       
       const firstQuestion = questions[currentQuestionIndex]
       if (!hasHistory && firstQuestion) {
-        // Fresh start - show greeting and first question
-        setMessages([{
-          role: 'ai',
-          content: getInitialGreeting(),
-          timestamp: new Date(),
-        }])
-        
-        setTimeout(() => {
-          setMessages(prev => [...prev, {
+        // Fresh start - show greeting AND first question together
+        setMessages([
+          {
+            role: 'ai',
+            content: getInitialGreeting(),
+            timestamp: new Date(),
+          },
+          {
             role: 'ai',
             content: firstQuestion.text,
             timestamp: new Date(),
-          }])
-        }, 1000)
+          }
+        ])
       }
     }
     
@@ -143,15 +142,14 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
     setIsLoading(true)
 
     // Add user message
-    const newMessages = [...messages, {
-      role: 'user' as const,
+    setMessages(prev => [...prev, {
+      role: 'user',
       content: userMessage,
       timestamp: new Date(),
-    }]
-    setMessages(newMessages)
+    }])
 
     try {
-      // Send to AI chat endpoint with streaming
+      // Send to AI chat endpoint
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -168,65 +166,21 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
         }),
       })
 
+      const data = await response.json()
+
       if (!response.ok) {
-        const errorData = await response.json()
-        throw new Error(errorData.error || 'Chat failed')
+        throw new Error(data.error || 'Chat failed')
       }
 
-      // Handle SSE streaming
-      const reader = response.body?.getReader()
-      if (!reader) throw new Error('No reader available')
-
-      const decoder = new TextDecoder()
-      let streamedResponse = ''
-      let moveToNext = false
-
-      // Add placeholder for streaming AI response
+      // Add AI response
       setMessages(prev => [...prev, {
         role: 'ai',
-        content: '',
+        content: data.response,
         timestamp: new Date(),
       }])
 
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        const chunk = decoder.decode(value)
-        const lines = chunk.split('\n')
-
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            try {
-              const data = JSON.parse(line.slice(6))
-              
-              if (data.chunk) {
-                streamedResponse += data.chunk
-                // Update the last AI message with streamed content
-                setMessages(prev => {
-                  const updated = [...prev]
-                  if (updated.length > 0 && updated[updated.length - 1].role === 'ai') {
-                    updated[updated.length - 1] = {
-                      ...updated[updated.length - 1],
-                      content: streamedResponse,
-                    }
-                  }
-                  return updated
-                })
-              }
-
-              if (data.done) {
-                moveToNext = data.moveToNext
-              }
-            } catch (e) {
-              // Skip invalid JSON
-            }
-          }
-        }
-      }
-
       // Handle next question
-      if (moveToNext) {
+      if (data.moveToNext) {
         if (currentQuestionIndex + 1 < questions.length) {
           const nextIndex = currentQuestionIndex + 1
           setCurrentQuestionIndex(nextIndex)
@@ -241,7 +195,8 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
             }])
           }, 1500)
         } else {
-          // Survey complete
+          // Survey complete - update session status
+          await fetch(`/api/sessions/${sessionId}/complete`, { method: 'POST' })
           setIsCompleted(true)
           setTimeout(() => {
             setMessages(prev => [...prev, {
@@ -256,7 +211,7 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
       console.error('Chat error:', error)
       setMessages(prev => [...prev, {
         role: 'ai',
-        content: error instanceof Error && error.message ? error.message : "I apologize, but I encountered an issue. Let me try again. Could you please repeat your response?",
+        content: error instanceof Error ? error.message : "I apologize, but I encountered an issue. Please try again.",
         timestamp: new Date(),
       }])
     } finally {
