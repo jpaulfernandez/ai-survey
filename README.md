@@ -1,67 +1,166 @@
-# Payload Blank Template
+# 🎤 AI-Assisted Interview Survey
 
-This template comes configured with the bare minimum to get started on anything you need.
+> A modern, AI-powered research tool for conducting structured interviews at scale via chat
 
-## Quick start
+[![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)](https://nextjs.org/)
+[![PayloadCMS](https://img.shields.io/badge/PayloadCMS-3.0-blue)](https://payloadcms.com/)
+[![Google Gemini](https://img.shields.io/badge/Google_Gemini-2.0_Flash-4285F4?logo=google)](https://ai.google.dev/)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 
-This template can be deployed directly from our Cloud hosting and it will setup MongoDB and cloud S3 object storage for media.
+## 📖 Overview
 
-## Quick Start - local setup
+This web application is an **AI-assisted interview tool** designed to collect higher-quality qualitative and quantitative responses than traditional surveys. The tool feels like a structured interview conducted via chat, not a form.
 
-To spin up this template locally, follow these steps:
+The AI acts as a **neutral interviewer** whose sole role is to clarify, probe, and ensure understanding — never to lead, interpret, or persuade respondents.
 
-### Clone
+### Key Features
 
-After you click the `Deploy` button above, you'll want to have standalone copy of this repo on your machine. If you've already cloned this repo, skip to [Development](#development).
+- 🗂️ **Form Builder** — Google Forms–like survey creation with multiple question types
+- 💬 **Chat-Based Interviews** — Conversational respondent experience, one question at a time
+- 🤖 **AI Interviewer** — Smart follow-up questions with strict guardrails
+- 📊 **Answer Explorer** — Review responses, export to CSV, quality tagging
+- 🔒 **Research Integrity** — Bias prevention and neutral AI behavior
 
-### Development
+## 🏗️ Tech Stack
 
-1. First [clone the repo](#clone) if you have not done so already
-2. `cd my-project && cp .env.example .env` to copy the example environment variables. You'll need to add the `MONGODB_URL` from your Cloud project to your `.env` if you want to use S3 storage and the MongoDB database that was created for you.
+| Layer | Technology |
+|-------|------------|
+| **Frontend** | Next.js 15 (App Router), React 19 |
+| **Backend/CMS** | PayloadCMS 3.0 |
+| **Database** | PostgreSQL (Supabase) |
+| **AI Provider** | Google Gemini 2.0 Flash |
+| **Styling** | Custom CSS with modern design tokens |
 
-3. `pnpm install && pnpm dev` to install dependencies and start the dev server
-4. open `http://localhost:3000` to open the app in your browser
+## 🚀 Quick Start
 
-That's it! Changes made in `./src` will be reflected in your app. Follow the on-screen instructions to login and create your first admin user. Then check out [Production](#production) once you're ready to build and serve your app, and [Deployment](#deployment) when you're ready to go live.
+### Prerequisites
 
-#### Docker (Optional)
+- Node.js 18.20+ or 20.9+
+- pnpm 9 or 10
+- PostgreSQL database (local or Supabase)
+- Google AI API key
 
-If you prefer to use Docker for local development instead of a local MongoDB instance, the provided docker-compose.yml file can be used.
+### Installation
 
-To do so, follow these steps:
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/your-username/ai-survey.git
+   cd ai-survey
+   ```
 
-- Modify the `MONGODB_URL` in your `.env` file to `mongodb://127.0.0.1/<dbname>`
-- Modify the `docker-compose.yml` file's `MONGODB_URL` to match the above `<dbname>`
-- Run `docker-compose up` to start the database, optionally pass `-d` to run in the background.
+2. **Copy environment variables**
+   ```bash
+   cp .env.example .env
+   ```
 
-## How it works
+3. **Configure your `.env` file**
+   ```env
+   # Database (PostgreSQL)
+   DATABASE_URL=postgresql://user:password@localhost:5432/ai_survey
 
-The Payload config is tailored specifically to the needs of most websites. It is pre-configured in the following ways:
+   # PayloadCMS Secret (generate with: openssl rand -base64 32)
+   PAYLOAD_SECRET=your_secret_here_at_least_32_characters
 
-### Collections
+   # Google AI API Key (get from: https://aistudio.google.com)
+   GOOGLE_AI_API_KEY=your_api_key_here
 
-See the [Collections](https://payloadcms.com/docs/configuration/collections) docs for details on how to extend this functionality.
+   # App URL
+   NEXT_PUBLIC_SERVER_URL=http://localhost:3000
+   ```
 
-- #### Users (Authentication)
+4. **Install dependencies**
+   ```bash
+   pnpm install
+   ```
 
-  Users are auth-enabled collections that have access to the admin panel.
+5. **Start the development server**
+   ```bash
+   pnpm dev
+   ```
 
-  For additional help, see the official [Auth Example](https://github.com/payloadcms/payload/tree/main/examples/auth) or the [Authentication](https://payloadcms.com/docs/authentication/overview#authentication-overview) docs.
+6. **Open the app**
+   - Frontend: [http://localhost:3000](http://localhost:3000)
+   - Admin Panel: [http://localhost:3000/admin](http://localhost:3000/admin)
 
-- #### Media
+### Docker Setup (Optional)
 
-  This is the uploads enabled collection. It features pre-configured sizes, focal point and manual resizing to help you manage your pictures.
+For a containerized development environment:
 
-### Docker
+```bash
+# Start the database and app
+docker-compose up
 
-Alternatively, you can use [Docker](https://www.docker.com) to spin up this template locally. To do so, follow these steps:
+# Or run in detached mode
+docker-compose up -d
+```
 
-1. Follow [steps 1 and 2 from above](#development), the docker-compose file will automatically use the `.env` file in your project root
-1. Next run `docker-compose up`
-1. Follow [steps 4 and 5 from above](#development) to login and create your first admin user
+## 📚 Documentation
 
-That's it! The Docker instance will help you get up and running quickly while also standardizing the development environment across your teams.
+Detailed documentation is available in the [`AI/`](./AI/) directory:
 
-## Questions
+| Document | Description |
+|----------|-------------|
+| [PDR.md](./AI/PDR.md) | Product Design Requirements |
+| [architecture.md](./AI/architecture.md) | Technical architecture |
+| [deployment.md](./AI/deployment.md) | Deployment guide |
+| [design_guidelines.md](./AI/design_guidelines.md) | UI/UX guidelines |
+| [implementation_plan.md](./AI/implementation_plan.md) | Implementation roadmap |
 
-If you have any issues or questions, reach out to us on [Discord](https://discord.com/invite/payload) or start a [GitHub discussion](https://github.com/payloadcms/payload/discussions).
+### Epics
+
+- [E01 - Form Builder](./AI/epics/E01-Form-Builder.md)
+- [E02 - Respondent Interface](./AI/epics/E02-Respondent-Interface.md)
+- [E03 - AI Interviewer](./AI/epics/E03-AI-Interviewer.md)
+- [E04 - Answer Explorer](./AI/epics/E04-Answer-Explorer.md)
+
+## 🧪 Testing
+
+```bash
+# Run all tests
+pnpm test
+
+# Run integration tests only
+pnpm test:int
+
+# Run end-to-end tests only
+pnpm test:e2e
+```
+
+## 📁 Project Structure
+
+```
+ai-survey/
+├── AI/                    # Project documentation
+│   ├── epics/             # Epic specifications
+│   └── features/          # Feature specifications
+├── src/
+│   ├── app/               # Next.js App Router
+│   │   ├── (frontend)/    # Public pages
+│   │   ├── (payload)/     # PayloadCMS admin
+│   │   └── api/           # API routes
+│   ├── collections/       # PayloadCMS collections
+│   ├── components/        # React components
+│   └── lib/               # Shared utilities
+├── tests/                 # Test files
+└── public/                # Static assets
+```
+
+## 🤝 Contributing
+
+We welcome contributions! Please see our [Contributing Guide](./CONTRIBUTING.md) for details on how to get started.
+
+## 📄 License
+
+This project is licensed under the MIT License - see the [LICENSE](./LICENSE) file for details.
+
+## 🙏 Acknowledgments
+
+- [PayloadCMS](https://payloadcms.com/) for the headless CMS framework
+- [Google AI](https://ai.google.dev/) for the Gemini API
+- [Supabase](https://supabase.com/) for PostgreSQL hosting
+
+---
+
+<p align="center">
+  Made with ❤️ for research teams conducting user interviews at scale
+</p>
