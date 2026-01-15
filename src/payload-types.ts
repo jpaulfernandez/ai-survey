@@ -311,6 +311,22 @@ export interface Session {
    */
   followUpCount?: number | null;
   /**
+   * Tracks used probes per question: { [questionId]: string[] }
+   */
+  probeHistory?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
+   * Total AI API calls made for this session
+   */
+  aiCallCount?: number | null;
+  /**
    * Whether respondent consented to AI interview
    */
   consentGiven?: boolean | null;
@@ -593,6 +609,8 @@ export interface SessionsSelect<T extends boolean = true> {
   currentQuestionId?: T;
   answeredQuestions?: T;
   followUpCount?: T;
+  probeHistory?: T;
+  aiCallCount?: T;
   consentGiven?: T;
   consentTimestamp?: T;
   respondentEmail?: T;

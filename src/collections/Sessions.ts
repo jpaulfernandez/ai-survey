@@ -79,6 +79,21 @@ export const Sessions: CollectionConfig = {
       },
     },
     {
+      name: 'probeHistory',
+      type: 'json',
+      admin: {
+        description: 'Tracks used probes per question: { [questionId]: string[] }',
+      },
+    },
+    {
+      name: 'aiCallCount',
+      type: 'number',
+      defaultValue: 0,
+      admin: {
+        description: 'Total AI API calls made for this session',
+      },
+    },
+    {
       name: 'consentGiven',
       type: 'checkbox',
       defaultValue: false,
