@@ -36,6 +36,7 @@ interface QuestionFromSet {
   category: 'profiling' | 'open_ended' | 'scale'
   dependsOnQuestion?: string
   dependsOnAnswer?: string
+  orderWeight?: number
 }
 
 // Quick acknowledgments for button clicks (randomized for variety)

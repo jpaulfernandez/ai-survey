@@ -85,14 +85,14 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
         </div>
 
         {/* Greeting */}
-        <h1 className="landing-title">Hi! I'm your AI companion.</h1>
+        <h1 className="landing-title">Hi! I&apos;m your AI companion.</h1>
         <p className="landing-subtitle">Your AI survey companion</p>
 
         {/* AI Message Card */}
         <div className="welcome-card">
           <span className="card-label">AI ASSISTANT</span>
           <p className="welcome-message">
-            Ready to share your thoughts? I've got{' '}
+            Ready to share your thoughts? I&apos;ve got{' '}
             <strong className="highlight">{questionCount} quick questions</strong>{' '}
             to help us shape the future of this project.
           </p>

@@ -170,6 +170,7 @@ async function seed() {
     draft: false,
     data: {
       title: 'Workplace Gender-Based Violence Policy Assessment',
+      slug: 'gbv-policy-assessment',
       description: 'Help us understand how companies are protecting their workers from gender-based violence. Your insights will contribute to research on workplace safety policies.',
       researchObjective: 'Understand the current state of corporate policies and practices for protecting employees from gender-based violence. We want to identify: 1) What policies exist, 2) How effective reporting mechanisms are, 3) What training is provided, 4) What support services are available, and 5) Areas for improvement. Probe for specific examples and personal experiences when appropriate.',
       status: 'published',

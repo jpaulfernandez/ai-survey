@@ -127,7 +127,7 @@ export async function processAnswer(
   questions: QuestionContext[],
   config: SurveyEngineConfig
 ): Promise<ProcessResult> {
-  let { responseHistory, probeCount, aiCallCount, answeredQuestions } = state
+  const { responseHistory, probeCount, aiCallCount, answeredQuestions } = state
 
   // Use AI prober to decide whether to probe and craft the message
   const probeDecision = await generateAIProbe({
