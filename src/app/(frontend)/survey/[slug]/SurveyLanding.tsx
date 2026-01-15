@@ -169,9 +169,9 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
         .landing-icon {
           display: inline-flex;
           padding: 1rem;
-          background: var(--glass-surface);
+          background: rgba(20, 184, 166, 0.1);
           border-radius: 1rem;
-          color: var(--electric-amber);
+          color: var(--primary-teal);
           margin-bottom: 1.5rem;
         }
 
@@ -196,7 +196,7 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
         }
 
         .ai-disclosure-icon {
-          color: var(--neon-lime);
+          color: var(--primary-blue);
           flex-shrink: 0;
         }
 

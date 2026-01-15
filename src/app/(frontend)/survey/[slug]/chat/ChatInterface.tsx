@@ -418,12 +418,12 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
         .avatar {
           width: 32px;
           height: 32px;
-          background: var(--glass-surface);
+          background: rgba(20, 184, 166, 0.1);
           border-radius: 50%;
           display: flex;
           align-items: center;
           justify-content: center;
-          color: var(--electric-amber);
+          color: var(--primary-teal);
           flex-shrink: 0;
         }
 
