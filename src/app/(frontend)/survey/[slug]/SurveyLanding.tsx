@@ -158,7 +158,8 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
           display: flex;
           align-items: center;
           justify-content: center;
-          padding: 2rem;
+          padding: var(--space-8);
+          background: var(--paper-white);
         }
 
         .landing-container {
@@ -168,35 +169,37 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
 
         .landing-icon {
           display: inline-flex;
-          padding: 1rem;
-          background: rgba(20, 184, 166, 0.1);
-          border-radius: 1rem;
-          color: var(--primary-teal);
-          margin-bottom: 1.5rem;
+          padding: var(--space-4);
+          background: var(--orange-100);
+          border-radius: var(--radius-xl);
+          color: var(--primary);
+          margin-bottom: var(--space-6);
         }
 
         .landing-title {
-          font-size: var(--text-3xl);
-          margin-bottom: 1rem;
+          font-size: var(--text-2xl);
+          color: var(--text-primary);
+          margin-bottom: var(--space-4);
         }
 
         .landing-description {
           color: var(--text-secondary);
-          margin-bottom: 2rem;
+          margin-bottom: var(--space-8);
         }
 
         .ai-disclosure {
           display: flex;
-          gap: 0.75rem;
-          background: var(--glass-surface);
-          border-radius: 1rem;
-          padding: 1rem;
-          margin-bottom: 1.5rem;
+          gap: var(--space-3);
+          background: var(--gray-100);
+          border-radius: var(--radius-lg);
+          padding: var(--space-4);
+          margin-bottom: var(--space-6);
           text-align: left;
+          border: 1px solid var(--border-light);
         }
 
         .ai-disclosure-icon {
-          color: var(--primary-blue);
+          color: var(--primary);
           flex-shrink: 0;
         }
 
@@ -206,18 +209,17 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
         }
 
         .ai-disclosure strong {
-          color: var(--neon-lime);
+          color: var(--primary);
         }
 
         .interview-rules {
           text-align: left;
-          margin-bottom: 2rem;
+          margin-bottom: var(--space-8);
         }
 
         .interview-rules label {
           display: block;
-          margin-bottom: 0.75rem;
-          color: var(--text-secondary);
+          margin-bottom: var(--space-3);
         }
 
         .interview-rules ul {
@@ -225,8 +227,8 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
         }
 
         .interview-rules li {
-          padding: 0.5rem 0;
-          padding-left: 1.5rem;
+          padding: var(--space-2) 0;
+          padding-left: var(--space-6);
           position: relative;
           color: var(--text-secondary);
           font-size: var(--text-sm);
@@ -236,54 +238,57 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
           content: '✓';
           position: absolute;
           left: 0;
-          color: var(--neon-lime);
+          color: var(--primary);
+          font-weight: var(--weight-bold);
         }
 
         .start-button {
           width: 100%;
-          padding: 1rem;
+          padding: var(--space-4);
           font-size: var(--text-base);
         }
 
         .question-count {
-          margin-top: 1rem;
+          margin-top: var(--space-4);
           font-size: var(--text-sm);
-          color: var(--text-secondary);
+          color: var(--text-muted);
         }
 
         /* Consent Modal */
         .consent-overlay {
           position: fixed;
           inset: 0;
-          background: rgba(0, 0, 0, 0.8);
+          background: rgba(0, 0, 0, 0.5);
           display: flex;
           align-items: center;
           justify-content: center;
-          padding: 1rem;
+          padding: var(--space-4);
           z-index: 100;
         }
 
         .consent-modal {
           max-width: 480px;
           width: 100%;
-          animation: slideUp 0.3s ease-out;
+          animation: slideIn 0.3s ease-out;
         }
 
         .consent-modal h2 {
           font-size: var(--text-xl);
-          margin-bottom: 1.5rem;
+          margin-bottom: var(--space-6);
           text-align: center;
+          color: var(--text-primary);
         }
 
         .consent-content {
-          margin-bottom: 1.5rem;
+          margin-bottom: var(--space-6);
         }
 
         .consent-content h3 {
           font-size: var(--text-sm);
-          color: var(--electric-amber);
-          margin-bottom: 0.5rem;
-          margin-top: 1rem;
+          color: var(--primary);
+          margin-bottom: var(--space-2);
+          margin-top: var(--space-4);
+          font-weight: var(--weight-semibold);
         }
 
         .consent-content h3:first-child {
@@ -297,16 +302,16 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
 
         .consent-actions {
           display: flex;
-          gap: 1rem;
+          gap: var(--space-4);
         }
 
         .consent-actions button {
           flex: 1;
         }
 
-        @keyframes slideUp {
+        @keyframes slideIn {
           from {
-            transform: translateY(1rem);
+            transform: translateY(16px);
             opacity: 0;
           }
           to {

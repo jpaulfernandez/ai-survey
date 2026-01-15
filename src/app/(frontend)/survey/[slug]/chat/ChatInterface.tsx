@@ -369,12 +369,13 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
           height: 100vh;
           max-width: 768px;
           margin: 0 auto;
+          background: var(--paper-white);
         }
 
         .chat-header {
-          padding: 1rem 1.5rem;
-          border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-          background: var(--charcoal-surface);
+          padding: var(--space-4) var(--space-6);
+          border-bottom: 1px solid var(--border-light);
+          background: var(--surface);
         }
 
         .header-content {
@@ -386,28 +387,31 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
         .chat-header h1 {
           font-size: var(--text-lg);
           font-weight: var(--weight-semibold);
+          color: var(--text-primary);
         }
 
         .question-progress {
           font-size: var(--text-sm);
           color: var(--text-secondary);
-          background: var(--glass-surface);
-          padding: 0.25rem 0.75rem;
+          background: var(--gray-100);
+          padding: var(--space-1) var(--space-3);
           border-radius: var(--radius-full);
+          font-weight: var(--weight-medium);
         }
 
         .messages-container {
           flex: 1;
           overflow-y: auto;
-          padding: 1.5rem;
+          padding: var(--space-6);
           display: flex;
           flex-direction: column;
-          gap: 1rem;
+          gap: var(--space-4);
+          background: var(--paper-white);
         }
 
         .message {
           display: flex;
-          gap: 0.75rem;
+          gap: var(--space-3);
           align-items: flex-start;
         }
 
@@ -416,26 +420,26 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
         }
 
         .avatar {
-          width: 32px;
-          height: 32px;
-          background: rgba(20, 184, 166, 0.1);
-          border-radius: 50%;
+          width: 36px;
+          height: 36px;
+          background: var(--orange-100);
+          border-radius: var(--radius-lg);
           display: flex;
           align-items: center;
           justify-content: center;
-          color: var(--primary-teal);
+          color: var(--primary);
           flex-shrink: 0;
         }
 
         .input-container {
-          padding: 1rem 1.5rem;
-          border-top: 1px solid rgba(255, 255, 255, 0.1);
-          background: var(--charcoal-surface);
+          padding: var(--space-4) var(--space-6);
+          border-top: 1px solid var(--border-light);
+          background: var(--surface);
         }
 
         .input-wrapper {
           display: flex;
-          gap: 0.75rem;
+          gap: var(--space-3);
           align-items: flex-end;
         }
 
@@ -454,17 +458,19 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          border-radius: var(--radius-lg);
         }
 
         .skip-button {
           width: 100%;
-          margin-top: 0.75rem;
+          margin-top: var(--space-3);
           background: transparent;
           border: none;
-          color: var(--text-secondary);
+          color: var(--text-muted);
           font-size: var(--text-sm);
           cursor: pointer;
-          padding: 0.5rem;
+          padding: var(--space-2);
+          transition: color var(--transition-fast);
         }
 
         .skip-button:hover {
@@ -482,7 +488,7 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
           align-items: center;
           justify-content: center;
           height: 100%;
-          gap: 1rem;
+          gap: var(--space-4);
         }
 
         .loading-history p {
@@ -493,12 +499,12 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
         /* Mobile responsiveness */
         @media (max-width: 640px) {
           .chat-header {
-            padding: 0.75rem 1rem;
+            padding: var(--space-3) var(--space-4);
           }
 
           .header-content {
             flex-direction: column;
-            gap: 0.5rem;
+            gap: var(--space-2);
             align-items: flex-start;
           }
 
@@ -507,11 +513,11 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
           }
 
           .messages-container {
-            padding: 1rem;
+            padding: var(--space-4);
           }
 
           .input-container {
-            padding: 0.75rem 1rem;
+            padding: var(--space-3) var(--space-4);
           }
 
           .message-input {
