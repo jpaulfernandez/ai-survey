@@ -110,7 +110,7 @@ export async function POST(request: NextRequest) {
     )
 
     // Generate AI response
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' })
+    const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' })
     
     // Build conversation contents
     const chatContents: { role: 'user' | 'model'; parts: { text: string }[] }[] = [
@@ -131,29 +131,76 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    const result = await model.generateContent({
-      contents: chatContents,
-      generationConfig: {
-        maxOutputTokens: 1000,
-        temperature: 0.7,
-        responseMimeType: 'application/json',
-      },
-    })
-
-    const aiResponseText = result.response.text()
+    // Retry logic with exponential backoff for rate limits
+    const MAX_RETRIES = 3
+    let aiResponseText = ''
     
-    // Parse AI response
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      try {
+        const result = await model.generateContent({
+          contents: chatContents,
+          generationConfig: {
+            maxOutputTokens: 1000,
+            temperature: 0.7,
+            responseMimeType: 'application/json',
+          },
+        })
+        aiResponseText = result.response.text()
+        break // Success, exit retry loop
+      } catch (error: unknown) {
+        const err = error as { status?: number; message?: string }
+        
+        if (err.status === 429 && attempt < MAX_RETRIES) {
+          // Rate limited - wait with exponential backoff before retry
+          const waitTime = (attempt + 1) * 3000
+          console.log(`Rate limited. Waiting ${waitTime}ms before retry ${attempt + 1}...`)
+          await new Promise(resolve => setTimeout(resolve, waitTime))
+          continue
+        }
+        
+        // Return user-friendly rate limit error
+        if (err.status === 429) {
+          return NextResponse.json({
+            error: "The interview service is temporarily busy. Please wait a moment and try again.",
+          }, { status: 503 })
+        }
+        
+        // Re-throw other errors
+        throw error
+      }
+    }
+    
+    // Parse AI response with improved fallback
     let aiResponse: AIResponse
     try {
       aiResponse = JSON.parse(aiResponseText)
     } catch {
       console.error('Failed to parse AI response:', aiResponseText)
-      // Fallback response
-      aiResponse = {
-        message: aiResponseText,
-        currentQuestionId: null,
-        isComplete: false,
-        answeredQuestions: answeredQuestions,
+      
+      // Try to extract message from malformed JSON using regex
+      const messageMatch = aiResponseText.match(/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/s)
+      
+      if (messageMatch) {
+        // Found a message field, use it
+        const extractedMessage = messageMatch[1]
+          .replace(/\\n/g, '\n')
+          .replace(/\\"/g, '"')
+          .replace(/\\\\/g, '\\')
+        
+        aiResponse = {
+          message: extractedMessage,
+          currentQuestionId: null,
+          isComplete: false,
+          answeredQuestions: answeredQuestions,
+        }
+      } else {
+        // Could not extract message, return friendly error
+        return NextResponse.json({
+          message: "I apologize, I had trouble processing that. Could you please try again?",
+          currentQuestionId: session.currentQuestionId || null,
+          isComplete: false,
+          answeredQuestions: answeredQuestions,
+        })
       }
     }
 
