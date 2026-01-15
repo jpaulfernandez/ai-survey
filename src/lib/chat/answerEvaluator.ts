@@ -31,12 +31,23 @@ export interface EvaluationInput {
   maxProbes?: number
 }
 
-// Non-informative response patterns
+// Patterns indicating user has said all they want (should ACCEPT, not probe)
+const FINAL_ANSWER_PATTERNS = [
+  /nothing (more |else )?(to )?(share|add|say|expand|tell)/i,
+  /that'?s (all|it|everything)/i,
+  /no(thing)? (more|else)/i,
+  /can'?t (think of|remember) (anything|any)/i,
+  /^no\.?$/i,  // Simple "no" to a probe question
+  /^nope\.?$/i,
+  /^not really\.?$/i,
+  /i (don'?t|do not) (have|know) (anything|any)/i,
+]
+
+// Non-informative response patterns (first answer only - not after probing)
 const NON_INFORMATIVE_PATTERNS = [
   /^(idk|i don'?t know|dunno|not sure|no idea)\.?$/i,
   /^(n\/?a|na|none|nothing|no comment)\.?$/i,
   /^(ok|okay|fine|good|alright|sure)\.?$/i,
-  /^(yes|no|maybe|perhaps)\.?$/i,
   /^.{1,2}$/,  // Single or double characters
   /^[\s\d\W]+$/,  // Only whitespace, numbers, or punctuation
 ]
@@ -84,6 +95,14 @@ function isNonInformative(answer: string): boolean {
 }
 
 /**
+ * Check if answer indicates user has nothing more to say
+ */
+function isFinalAnswer(answer: string): boolean {
+  const trimmed = answer.trim()
+  return FINAL_ANSWER_PATTERNS.some(pattern => pattern.test(trimmed))
+}
+
+/**
  * Main evaluation function
  * 
  * Decision flow:
@@ -112,6 +131,14 @@ export function evaluateAnswer(input: EvaluationInput): EvaluationResult {
       status: 'needs_probe',
       probeCategory: 'too_short',
       reason: 'empty_answer',
+    }
+  }
+
+  // Rule 3: User indicates they have nothing more to say (after at least one probe)
+  if (probeCount > 0 && isFinalAnswer(trimmedAnswer)) {
+    return {
+      status: 'accept',
+      reason: 'user_final_answer',
     }
   }
 

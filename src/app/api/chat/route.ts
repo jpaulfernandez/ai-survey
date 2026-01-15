@@ -256,9 +256,10 @@ async function handleInitialGreeting(
     })
   }
 
-  // Build a simple greeting (no AI needed for basic greeting)
-  let greeting = `Welcome to the "${survey.title}" interview! I'll be asking you a few questions. `
-  greeting += `Let's start with the first one:\n\n${firstQuestion.text}`
+  // Build a warm, friendly greeting
+  let greeting = `Hi there! 👋 Welcome to the "${survey.title}" interview.\n\n`
+  greeting += `I'll be asking you a few questions - feel free to share as much or as little as you're comfortable with. If you ever want to move on to the next question, just say "that's all" or "nothing more".\n\n`
+  greeting += `Let's get started!\n\n${firstQuestion.text}`
 
   // Add options if applicable
   if (firstQuestion.options && firstQuestion.options.length > 0) {
@@ -296,7 +297,7 @@ async function generateAISummary(
   if (!process.env.GOOGLE_AI_API_KEY) return null
 
   try {
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' })
+    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' })
 
     const answersContext = answeredQuestions
       .filter(a => !a.skipped)

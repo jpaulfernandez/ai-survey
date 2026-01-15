@@ -129,7 +129,7 @@ export async function processAnswer(
 
     if (!nextQuestion) {
       return {
-        message: "Thank you for completing this interview! Your responses have been recorded.",
+        message: "Thank you so much for sharing your thoughts with me today! 🙏 Your responses have been recorded and will really help with the research.",
         nextQuestionId: null,
         isComplete: true,
         updatedState: {
@@ -144,7 +144,7 @@ export async function processAnswer(
     }
 
     return {
-      message: buildQuestionMessage(nextQuestion),
+      message: buildTransitionMessage(nextQuestion),
       nextQuestionId: nextQuestion.questionId,
       isComplete: false,
       updatedState: {
@@ -197,7 +197,7 @@ export async function processAnswer(
 
       if (!nextQuestion) {
         return {
-          message: "Thank you for completing this interview! Your responses have been recorded.",
+          message: "Thank you so much for sharing your thoughts with me today! 🙏 Your responses have been recorded and will really help with the research.",
           nextQuestionId: null,
           isComplete: true,
           updatedState: {
@@ -213,7 +213,7 @@ export async function processAnswer(
       }
 
       return {
-        message: `Thank you for sharing that. ${buildQuestionMessage(nextQuestion)}`,
+        message: buildTransitionMessage(nextQuestion),
         nextQuestionId: nextQuestion.questionId,
         isComplete: false,
         updatedState: {
@@ -304,6 +304,25 @@ function buildQuestionMessage(question: QuestionContext): string {
   }
 
   return message
+}
+
+// Warm transition phrases to use when moving to next question
+const TRANSITION_PHRASES = [
+  "Thanks for sharing that! ",
+  "Great, I appreciate your response! ",
+  "Got it, thanks! ",
+  "That's really helpful, thank you! ",
+  "Wonderful, I appreciate you sharing! ",
+  "Thank you for that! ",
+]
+
+/**
+ * Build a transition message with warm acknowledgment before the next question
+ */
+function buildTransitionMessage(question: QuestionContext): string {
+  // Pick a random transition phrase
+  const phrase = TRANSITION_PHRASES[Math.floor(Math.random() * TRANSITION_PHRASES.length)]
+  return phrase + buildQuestionMessage(question)
 }
 
 /**

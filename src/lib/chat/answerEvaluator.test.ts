@@ -120,7 +120,7 @@ describe('answerEvaluator', () => {
   })
 
   describe('non-informative patterns', () => {
-    const nonInformativeAnswers = ['idk', "I don't know", 'n/a', 'N/A', 'none', 'ok', 'x', 'maybe']
+    const nonInformativeAnswers = ['idk', "I don't know", 'n/a', 'N/A', 'none', 'ok', 'x']
 
     nonInformativeAnswers.forEach(answer => {
       it(`should needs_probe for "${answer}"`, () => {

@@ -7,31 +7,31 @@
 
 import type { ProbeCategory } from './answerEvaluator'
 
-// Probe templates organized by category
+// Probe templates organized by category - warm and conversational
 const PROBE_TEMPLATES: Record<ProbeCategory, string[]> = {
   too_short: [
-    "Thanks for that. Could you expand on your answer a bit?",
-    "I'd appreciate a bit more detail if you're comfortable sharing.",
-    "That's helpful. Is there anything else you'd like to add?",
-    "Could you tell me a little more about that?",
+    "I appreciate you sharing that! Could you tell me a bit more about your experience?",
+    "Thanks for that response. I'm curious to hear more - any other thoughts you'd like to share?",
+    "Got it! If there's anything else you'd like to add, I'm all ears. Otherwise, just say 'that's all' and we'll move on!",
+    "That's helpful! Feel free to share more if you'd like, or let me know if you're ready to continue.",
   ],
   shallow: [
-    "Can you describe a specific moment or example?",
-    "What stood out to you most about that?",
-    "Could you tell me more about what you mean?",
-    "That's interesting. What made you feel that way?",
+    "Thanks for sharing! Can you think of a specific example or moment that comes to mind?",
+    "I'd love to understand better - what stood out to you most about that?",
+    "That's interesting! Is there a particular experience that shaped your view on this?",
+    "Got it! What made you feel that way? Feel free to share as much or as little as you'd like.",
   ],
   unclear: [
-    "Can you clarify what you meant by that?",
-    "I want to make sure I understand - could you elaborate?",
-    "Could you explain that in a different way?",
-    "I'm not quite following - could you help me understand better?",
+    "Thanks! I want to make sure I understand you correctly - could you help me by explaining a bit more?",
+    "I appreciate the response! Could you clarify what you meant by that?",
+    "Interesting! I'd love to understand better - could you put that in different words?",
+    "Thanks for that. Just to make sure I'm following along - could you elaborate a bit?",
   ],
   off_topic: [
-    "That's interesting. Could you relate this back to the question?",
-    "I'd love to hear more about that in relation to the survey topic.",
-    "Thanks for sharing. Now, regarding the original question...",
-    "I appreciate that context. How does this connect to what we were discussing?",
+    "That's really interesting context! Could you also share how this relates to the question?",
+    "I appreciate you sharing that! Let's circle back - what are your thoughts on the original question?",
+    "Thanks for the background! Now, thinking about the question specifically...",
+    "Good to know! How does that connect to what we were discussing?",
   ],
 }
 

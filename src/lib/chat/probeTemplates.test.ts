@@ -34,8 +34,8 @@ describe('probeTemplates', () => {
       }
       const { probe } = selectProbe('shallow', 'q-1', history)
       
-      // Should cycle back
-      expect(probe).toBe('Can you describe a specific moment or example?')
+      // Should cycle back to first probe in the new template
+      expect(probe).toBe('Thanks for sharing! Can you think of a specific example or moment that comes to mind?')
     })
 
     it('should track separate history per question', () => {
