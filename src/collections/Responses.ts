@@ -4,8 +4,9 @@ export const Responses: CollectionConfig = {
   slug: 'responses',
   admin: {
     useAsTitle: 'id',
-    defaultColumns: ['session', 'question', 'originalAnswer', 'followUpCount', 'createdAt'],
+    defaultColumns: ['session', 'question', 'originalAnswer', 'followUpCount', 'wordCount', 'createdAt'],
     description: 'Individual responses to survey questions',
+    group: 'Responses',
   },
   access: {
     read: () => true, // Public read for session context

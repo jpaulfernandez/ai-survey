@@ -5,8 +5,9 @@ export const Sessions: CollectionConfig = {
   slug: 'sessions',
   admin: {
     useAsTitle: 'sessionId',
-    defaultColumns: ['sessionId', 'survey', 'status', 'qualityTag', 'createdAt'],
+    defaultColumns: ['sessionId', 'survey', 'status', 'qualityTag', 'completedAt', 'createdAt'],
     description: 'Interview sessions from respondents',
+    group: 'Responses',
   },
   access: {
     read: () => true, // Public read for session resume
