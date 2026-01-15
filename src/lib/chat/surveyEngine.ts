@@ -1,15 +1,26 @@
 /**
- * Survey Engine - Core Controller/State Machine
+ * Survey Engine - Posture-Aware State Machine
  * 
- * Orchestrates the survey flow following PDR architecture:
+ * Orchestrates the survey flow with posture-aware probing:
  * 1. Receive answer
- * 2. Run deterministic checks
- * 3. Decide: Accept / Probe / Advance
+ * 2. Classify posture (rule-based first, then AI)
+ * 3. Select response strategy
+ * 4. Generate response and decide next action
  */
 
-import { evaluateAnswer, type QuestionContext, type EvaluationResult } from './answerEvaluator'
-import { selectProbe, getFallbackProbe, type ProbeHistory } from './probeTemplates'
-import { classifyAnswer, getProbeFromClassification, isSufficient } from './aiClassifier'
+import { classifyPosture, STRATEGY_ADVANCES, type PostureClassificationResult } from './postureClassifier'
+import { buildResponseMessage, buildProbeMessage, type ResponseHistory } from './responseTemplates'
+
+export interface QuestionContext {
+  questionId: string
+  text: string
+  type: 'short_text' | 'long_text' | 'multiple_choice' | 'multi_select' | 'likert'
+  category: 'profiling' | 'open_ended' | 'scale'
+  options?: { label: string; value: string }[]
+  required?: boolean
+  dependsOnQuestion?: string
+  dependsOnAnswer?: string
+}
 
 export interface AnsweredQuestion {
   questionId: string
@@ -22,8 +33,8 @@ export interface AnsweredQuestion {
 export interface SurveyState {
   currentQuestionId: string | null
   answeredQuestions: AnsweredQuestion[]
-  probeHistory: ProbeHistory
-  probeCount: number  // Probes for current question
+  responseHistory: ResponseHistory
+  probeCount: number
   aiCallCount: number
   isComplete: boolean
 }
@@ -34,6 +45,8 @@ export interface ProcessResult {
   isComplete: boolean
   updatedState: SurveyState
   aiWasCalled: boolean
+  posture?: string
+  strategy?: string
 }
 
 export interface SurveyEngineConfig {
@@ -45,7 +58,7 @@ export interface SurveyEngineConfig {
  * Check if a question's dependencies are met
  */
 function isDependencyMet(
-  question: QuestionContext & { dependsOnQuestion?: string; dependsOnAnswer?: string },
+  question: QuestionContext,
   answeredQuestions: AnsweredQuestion[]
 ): boolean {
   if (!question.dependsOnQuestion) return true
@@ -56,21 +69,26 @@ function isDependencyMet(
 
   if (!parentAnswer || parentAnswer.skipped) return false
 
-  // Match by answer text (case-insensitive)
-  return parentAnswer.answer.toLowerCase().includes(
-    (question.dependsOnAnswer || '').toLowerCase()
-  )
+  // Match by answer text (case-insensitive, partial match)
+  const answerLower = parentAnswer.answer.toLowerCase().trim()
+  const expectedLower = (question.dependsOnAnswer || '').toLowerCase().trim()
+  
+  // Check for exact match or if answer contains expected value
+  return answerLower === expectedLower || 
+         answerLower.includes(expectedLower) ||
+         expectedLower.includes(answerLower)
 }
 
 /**
- * Get the next applicable question
+ * Get the next applicable question, properly handling dependencies
  */
 export function getNextQuestion(
-  questions: (QuestionContext & { dependsOnQuestion?: string; dependsOnAnswer?: string })[],
+  questions: QuestionContext[],
   answeredQuestions: AnsweredQuestion[],
   currentQuestionId: string | null
-): QuestionContext | null {
+): { question: QuestionContext | null; skippedQuestions: AnsweredQuestion[] } {
   const answeredIds = new Set(answeredQuestions.map(a => a.questionId))
+  const skippedQuestions: AnsweredQuestion[] = []
   
   // Find current index
   const currentIndex = currentQuestionId 
@@ -83,11 +101,11 @@ export function getNextQuestion(
     
     if (answeredIds.has(question.questionId)) continue
     
-    if (isDependencyMet(question, answeredQuestions)) {
-      return question
+    if (isDependencyMet(question, [...answeredQuestions, ...skippedQuestions])) {
+      return { question, skippedQuestions }
     } else {
       // Skip this question due to dependency
-      answeredQuestions.push({
+      skippedQuestions.push({
         questionId: question.questionId,
         questionText: question.text,
         answer: '',
@@ -97,11 +115,11 @@ export function getNextQuestion(
     }
   }
 
-  return null // Survey complete
+  return { question: null, skippedQuestions } // Survey complete
 }
 
 /**
- * Process a user answer through the evaluation pipeline
+ * Process a user answer through the posture classification pipeline
  */
 export async function processAnswer(
   answer: string,
@@ -111,152 +129,132 @@ export async function processAnswer(
   config: SurveyEngineConfig
 ): Promise<ProcessResult> {
   let aiWasCalled = false
-  let { probeHistory, probeCount, aiCallCount, answeredQuestions } = state
+  let { responseHistory, probeCount, aiCallCount, answeredQuestions } = state
 
-  // Step 1: Rule-based evaluation
-  const evaluation: EvaluationResult = evaluateAnswer({
-    answer,
-    question: currentQuestion,
-    probeCount,
-    maxProbes: config.maxProbesPerQuestion,
-  })
-
-  // Step 2: Handle based on evaluation result
-  if (evaluation.status === 'accept') {
-    // Accept answer and move to next question
+  // Max probes check - force advance
+  if (probeCount >= config.maxProbesPerQuestion) {
     const updatedAnswers = updateAnswer(answeredQuestions, currentQuestion, answer)
-    const nextQuestion = getNextQuestion(questions as any, updatedAnswers, currentQuestion.questionId)
-
-    if (!nextQuestion) {
-      return {
-        message: "Thank you so much for sharing your thoughts with me today! 🙏 Your responses have been recorded and will really help with the research.",
-        nextQuestionId: null,
-        isComplete: true,
-        updatedState: {
-          ...state,
-          currentQuestionId: null,
-          answeredQuestions: updatedAnswers,
-          probeCount: 0,
-          isComplete: true,
-        },
-        aiWasCalled,
-      }
-    }
-
-    return {
-      message: buildTransitionMessage(nextQuestion),
-      nextQuestionId: nextQuestion.questionId,
-      isComplete: false,
-      updatedState: {
-        ...state,
-        currentQuestionId: nextQuestion.questionId,
-        answeredQuestions: updatedAnswers,
-        probeCount: 0,
-      },
-      aiWasCalled,
-    }
-  }
-
-  if (evaluation.status === 'needs_probe') {
-    // Use template-based probe
-    const { probe, updatedHistory } = evaluation.probeCategory
-      ? selectProbe(evaluation.probeCategory, currentQuestion.questionId, probeHistory)
-      : getFallbackProbe(currentQuestion.questionId, probeHistory)
-
-    return {
-      message: probe,
-      nextQuestionId: currentQuestion.questionId,
-      isComplete: false,
-      updatedState: {
-        ...state,
-        probeHistory: updatedHistory,
-        probeCount: probeCount + 1,
-      },
-      aiWasCalled,
-    }
-  }
-
-  // Step 3: AI Classification (only when inconclusive)
-  if (evaluation.status === 'needs_ai_classification') {
-    aiWasCalled = true
-    aiCallCount++
-
-    const classificationResult = await classifyAnswer(
-      {
-        question: currentQuestion.text,
-        questionCategory: currentQuestion.category,
-        answer,
-      },
-      config.apiKey
+    const { question: nextQuestion, skippedQuestions } = getNextQuestion(
+      questions,
+      updatedAnswers,
+      currentQuestion.questionId
+    )
+    
+    const allAnswers = [...updatedAnswers, ...skippedQuestions]
+    const { message, updatedHistory } = buildResponseMessage(
+      'acknowledge_and_advance',
+      nextQuestion,
+      responseHistory
     )
 
-    if (classificationResult && isSufficient(classificationResult.classification)) {
-      // AI says it's sufficient - accept and move on
-      const updatedAnswers = updateAnswer(answeredQuestions, currentQuestion, answer)
-      const nextQuestion = getNextQuestion(questions as any, updatedAnswers, currentQuestion.questionId)
-
-      if (!nextQuestion) {
-        return {
-          message: "Thank you so much for sharing your thoughts with me today! 🙏 Your responses have been recorded and will really help with the research.",
-          nextQuestionId: null,
-          isComplete: true,
-          updatedState: {
-            ...state,
-            currentQuestionId: null,
-            answeredQuestions: updatedAnswers,
-            probeCount: 0,
-            aiCallCount,
-            isComplete: true,
-          },
-          aiWasCalled,
-        }
-      }
-
-      return {
-        message: buildTransitionMessage(nextQuestion),
-        nextQuestionId: nextQuestion.questionId,
-        isComplete: false,
-        updatedState: {
-          ...state,
-          currentQuestionId: nextQuestion.questionId,
-          answeredQuestions: updatedAnswers,
-          probeCount: 0,
-          aiCallCount,
-        },
-        aiWasCalled,
-      }
+    return {
+      message,
+      nextQuestionId: nextQuestion?.questionId || null,
+      isComplete: !nextQuestion,
+      updatedState: {
+        ...state,
+        currentQuestionId: nextQuestion?.questionId || null,
+        answeredQuestions: allAnswers,
+        responseHistory: updatedHistory,
+        probeCount: 0,
+        isComplete: !nextQuestion,
+      },
+      aiWasCalled,
+      posture: 'max_probes_reached',
+      strategy: 'acknowledge_and_advance',
     }
+  }
 
-    // AI says it needs probing, or classification failed - use appropriate probe
-    const probeCategory = classificationResult
-      ? getProbeFromClassification(classificationResult.classification)
-      : null
+  // Classify the answer posture
+  const classification: PostureClassificationResult | null = await classifyPosture(
+    {
+      question: currentQuestion.text,
+      answer,
+      probeCount,
+    },
+    config.apiKey
+  )
 
-    const { probe, updatedHistory } = probeCategory
-      ? selectProbe(probeCategory, currentQuestion.questionId, probeHistory)
-      : getFallbackProbe(currentQuestion.questionId, probeHistory)
+  if (!classification) {
+    // AI failed - default to advance
+    const updatedAnswers = updateAnswer(answeredQuestions, currentQuestion, answer)
+    const { question: nextQuestion, skippedQuestions } = getNextQuestion(
+      questions,
+      updatedAnswers,
+      currentQuestion.questionId
+    )
+    
+    const allAnswers = [...updatedAnswers, ...skippedQuestions]
+    
+    return {
+      message: `Thank you for sharing.\n\n${nextQuestion?.text || 'Thank you for completing this interview!'}`,
+      nextQuestionId: nextQuestion?.questionId || null,
+      isComplete: !nextQuestion,
+      updatedState: {
+        ...state,
+        currentQuestionId: nextQuestion?.questionId || null,
+        answeredQuestions: allAnswers,
+        probeCount: 0,
+        isComplete: !nextQuestion,
+      },
+      aiWasCalled: true,
+    }
+  }
+
+  // Check if AI was used (classification came from AI, not rules)
+  // The postureClassifier uses rules first, then AI as fallback
+  
+  const { posture, strategy, shouldAdvance } = classification
+
+  if (shouldAdvance) {
+    // Accept answer and move to next question
+    const updatedAnswers = updateAnswer(answeredQuestions, currentQuestion, answer)
+    const { question: nextQuestion, skippedQuestions } = getNextQuestion(
+      questions,
+      updatedAnswers,
+      currentQuestion.questionId
+    )
+    
+    const allAnswers = [...updatedAnswers, ...skippedQuestions]
+    const { message, updatedHistory } = buildResponseMessage(
+      strategy,
+      nextQuestion,
+      responseHistory
+    )
 
     return {
-      message: probe,
+      message,
+      nextQuestionId: nextQuestion?.questionId || null,
+      isComplete: !nextQuestion,
+      updatedState: {
+        ...state,
+        currentQuestionId: nextQuestion?.questionId || null,
+        answeredQuestions: allAnswers,
+        responseHistory: updatedHistory,
+        probeCount: 0,
+        isComplete: !nextQuestion,
+      },
+      aiWasCalled,
+      posture,
+      strategy,
+    }
+  } else {
+    // Probe - stay on current question
+    const { message, updatedHistory } = buildProbeMessage(strategy, responseHistory)
+
+    return {
+      message,
       nextQuestionId: currentQuestion.questionId,
       isComplete: false,
       updatedState: {
         ...state,
-        probeHistory: updatedHistory,
+        responseHistory: updatedHistory,
         probeCount: probeCount + 1,
-        aiCallCount,
       },
       aiWasCalled,
+      posture,
+      strategy,
     }
-  }
-
-  // Fallback (shouldn't reach here)
-  return {
-    message: "Could you tell me more about that?",
-    nextQuestionId: currentQuestion.questionId,
-    isComplete: false,
-    updatedState: state,
-    aiWasCalled,
   }
 }
 
@@ -290,49 +288,13 @@ function updateAnswer(
 }
 
 /**
- * Build a natural question message
- */
-function buildQuestionMessage(question: QuestionContext): string {
-  let message = question.text
-
-  // Add options for choice questions
-  if (question.options && question.options.length > 0) {
-    if (question.type === 'multiple_choice' || question.type === 'likert') {
-      const optionsList = question.options.map(o => o.label).join(', ')
-      message += ` (Options: ${optionsList})`
-    }
-  }
-
-  return message
-}
-
-// Warm transition phrases to use when moving to next question
-const TRANSITION_PHRASES = [
-  "Thanks for sharing that! ",
-  "Great, I appreciate your response! ",
-  "Got it, thanks! ",
-  "That's really helpful, thank you! ",
-  "Wonderful, I appreciate you sharing! ",
-  "Thank you for that! ",
-]
-
-/**
- * Build a transition message with warm acknowledgment before the next question
- */
-function buildTransitionMessage(question: QuestionContext): string {
-  // Pick a random transition phrase
-  const phrase = TRANSITION_PHRASES[Math.floor(Math.random() * TRANSITION_PHRASES.length)]
-  return phrase + buildQuestionMessage(question)
-}
-
-/**
  * Initialize survey state for a new session
  */
 export function initializeSurveyState(firstQuestionId: string | null): SurveyState {
   return {
     currentQuestionId: firstQuestionId,
     answeredQuestions: [],
-    probeHistory: {},
+    responseHistory: {},
     probeCount: 0,
     aiCallCount: 0,
     isComplete: false,

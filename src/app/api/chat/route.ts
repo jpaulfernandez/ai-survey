@@ -1,11 +1,11 @@
 /**
- * Chat API Route - Token Optimized
+ * Chat API Route - Posture-Aware
  * 
- * Architecture (per CHAT_PDR.md):
- * 1. Rule-Based Evaluator (60-80% of cases)
- * 2. AI Classification (only when inconclusive)
- * 3. Template-Based Probes (no AI generation)
- * 4. Generative AI only for: initial greeting, AI summary
+ * Architecture (per AI Checks.md):
+ * 1. Rule-Based Evaluator (fast path for clear cases)
+ * 2. AI Posture Classifier (for ambiguous cases)
+ * 3. Response Strategy Selector
+ * 4. Template-Driven Response Generator
  */
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -15,12 +15,11 @@ import { GoogleGenerativeAI } from '@google/generative-ai'
 import {
   processAnswer,
   getNextQuestion,
-  initializeSurveyState,
   type SurveyState,
   type AnsweredQuestion,
+  type QuestionContext,
 } from '@/lib/chat/surveyEngine'
-import type { QuestionContext } from '@/lib/chat/answerEvaluator'
-import type { ProbeHistory } from '@/lib/chat/probeTemplates'
+import type { ResponseHistory } from '@/lib/chat/responseTemplates'
 
 const genAI = new GoogleGenerativeAI(process.env.GOOGLE_AI_API_KEY || '')
 
@@ -102,11 +101,11 @@ export async function POST(request: NextRequest) {
 
     // Get current state from session
     const answeredQuestions: AnsweredQuestion[] = (session.answeredQuestions as AnsweredQuestion[]) || []
-    const probeHistory: ProbeHistory = (session.probeHistory as ProbeHistory) || {}
+    const responseHistory: ResponseHistory = (session.probeHistory as ResponseHistory) || {}
     const currentProbeCount = session.followUpCount || 0
     const aiCallCount = session.aiCallCount || 0
 
-    // Handle initial greeting (only AI use case for greeting)
+    // Handle initial greeting
     if (isInitial) {
       return await handleInitialGreeting(
         payload,
@@ -127,11 +126,11 @@ export async function POST(request: NextRequest) {
       }, { status: 400 })
     }
 
-    // Process answer through the survey engine
+    // Process answer through the posture-aware survey engine
     const state: SurveyState = {
       currentQuestionId,
       answeredQuestions,
-      probeHistory,
+      responseHistory,
       probeCount: currentProbeCount,
       aiCallCount,
       isComplete: false,
@@ -163,7 +162,7 @@ export async function POST(request: NextRequest) {
         data: {
           currentQuestionId: null,
           answeredQuestions: result.updatedState.answeredQuestions,
-          probeHistory: result.updatedState.probeHistory,
+          probeHistory: result.updatedState.responseHistory,
           followUpCount: 0,
           aiCallCount: result.updatedState.aiCallCount + (summary ? 1 : 0),
           status: 'completed',
@@ -186,6 +185,8 @@ export async function POST(request: NextRequest) {
         isComplete: true,
         answeredQuestions: result.updatedState.answeredQuestions,
         aiCallCount: result.updatedState.aiCallCount + (summary ? 1 : 0),
+        posture: result.posture,
+        strategy: result.strategy,
       })
     }
 
@@ -196,7 +197,7 @@ export async function POST(request: NextRequest) {
       data: {
         currentQuestionId: result.nextQuestionId,
         answeredQuestions: result.updatedState.answeredQuestions,
-        probeHistory: result.updatedState.probeHistory,
+        probeHistory: result.updatedState.responseHistory,
         followUpCount: result.updatedState.probeCount,
         aiCallCount: result.updatedState.aiCallCount,
         status: 'in_progress',
@@ -219,6 +220,8 @@ export async function POST(request: NextRequest) {
       isComplete: false,
       answeredQuestions: result.updatedState.answeredQuestions,
       aiCallCount: result.updatedState.aiCallCount,
+      posture: result.posture,
+      strategy: result.strategy,
     })
 
   } catch (error) {
@@ -231,7 +234,7 @@ export async function POST(request: NextRequest) {
 }
 
 /**
- * Handle initial greeting - uses AI for natural welcome
+ * Handle initial greeting - warm, friendly welcome
  */
 async function handleInitialGreeting(
   payload: Awaited<ReturnType<typeof getPayload>>,
@@ -241,8 +244,8 @@ async function handleInitialGreeting(
   answeredQuestions: AnsweredQuestion[]
 ) {
   // Find first applicable question
-  const firstQuestion = getNextQuestion(
-    questions as any,
+  const { question: firstQuestion, skippedQuestions } = getNextQuestion(
+    questions as QuestionContext[],
     answeredQuestions,
     null
   )
@@ -258,7 +261,7 @@ async function handleInitialGreeting(
 
   // Build a warm, friendly greeting
   let greeting = `Hi there! 👋 Welcome to the "${survey.title}" interview.\n\n`
-  greeting += `I'll be asking you a few questions - feel free to share as much or as little as you're comfortable with. If you ever want to move on to the next question, just say "that's all" or "nothing more".\n\n`
+  greeting += `I'll be asking you a few questions. Feel free to share as much or as little as you're comfortable with.\n\n`
   greeting += `Let's get started!\n\n${firstQuestion.text}`
 
   // Add options if applicable
@@ -267,12 +270,15 @@ async function handleInitialGreeting(
     greeting += ` (Options: ${optionsList})`
   }
 
-  // Update session
+  // Update session with skipped questions and first question
+  const allAnswers = [...answeredQuestions, ...skippedQuestions]
+  
   await payload.update({
     collection: 'sessions',
     id: session.id,
     data: {
       currentQuestionId: firstQuestion.questionId,
+      answeredQuestions: allAnswers,
       status: 'in_progress',
     },
   })
@@ -281,7 +287,7 @@ async function handleInitialGreeting(
     message: greeting,
     currentQuestionId: firstQuestion.questionId,
     isComplete: false,
-    answeredQuestions: [],
+    answeredQuestions: allAnswers,
     aiCallCount: 0,
   })
 }
@@ -297,12 +303,14 @@ async function generateAISummary(
   if (!process.env.GOOGLE_AI_API_KEY) return null
 
   try {
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' })
+    const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' })
 
     const answersContext = answeredQuestions
-      .filter(a => !a.skipped)
+      .filter(a => !a.skipped && a.answer.trim())
       .map(a => `Q: ${a.questionText}\nA: ${a.answer}`)
       .join('\n\n')
+
+    if (!answersContext) return null
 
     const prompt = `Summarize this survey response in 3-5 sentences. Focus on key themes and notable responses. Be objective and neutral.
 
