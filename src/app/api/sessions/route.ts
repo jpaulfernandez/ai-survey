@@ -23,6 +23,8 @@ export async function POST(request: NextRequest) {
         consentTimestamp: consentTimestamp || null,
         status: 'in_progress',
         currentQuestionIndex: 0,
+        currentQuestionId: null,
+        answeredQuestions: [],
         followUpCount: 0,
       },
     })

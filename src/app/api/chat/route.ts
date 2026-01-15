@@ -8,24 +8,45 @@ const genAI = new GoogleGenerativeAI(process.env.GOOGLE_AI_API_KEY || '')
 // Maximum input length (characters)
 const MAX_INPUT_LENGTH = 2000
 
+interface QuestionFromSet {
+  questionId: string
+  text: string
+  type: string
+  options?: { label: string; value: string }[]
+  required?: boolean
+  category: string
+  dependsOnQuestion?: string
+  dependsOnAnswer?: string
+}
+
+interface AnsweredQuestion {
+  questionId: string
+  questionText: string
+  answer: string
+  skipped: boolean
+  skippedReason?: 'dependency' | 'user'
+}
+
+interface AIResponse {
+  message: string
+  currentQuestionId: string | null
+  isComplete: boolean
+  answeredQuestions: AnsweredQuestion[]
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const {
       sessionId,
       surveyId,
-      questionId,
       message,
-      currentQuestionIndex,
-      researchObjective,
-      questionCategory,
-      questionText,
-      conversationHistory = [],
+      isInitial = false, // Flag for first message to start interview
     } = body
 
     // Input validation
-    if (!sessionId || !message) {
-      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
+    if (!sessionId) {
+      return NextResponse.json({ error: 'Missing sessionId' }, { status: 400 })
     }
 
     // Check for API key
@@ -36,8 +57,8 @@ export async function POST(request: NextRequest) {
       }, { status: 500 })
     }
 
-    // Enforce input character limit
-    if (message.length > MAX_INPUT_LENGTH) {
+    // Enforce input character limit (skip for initial)
+    if (!isInitial && message && message.length > MAX_INPUT_LENGTH) {
       return NextResponse.json({ 
         error: `Response too long. Please limit your answer to ${MAX_INPUT_LENGTH} characters.` 
       }, { status: 400 })
@@ -45,11 +66,12 @@ export async function POST(request: NextRequest) {
 
     const payload = await getPayload({ config: configPromise })
 
-    // Get session to check follow-up count
+    // Get session with survey populated
     const sessions = await payload.find({
       collection: 'sessions',
       where: { sessionId: { equals: sessionId } },
       limit: 1,
+      depth: 2, // Populate survey and questionSet
     })
 
     if (sessions.docs.length === 0) {
@@ -57,85 +79,119 @@ export async function POST(request: NextRequest) {
     }
 
     const session = sessions.docs[0]
-    const currentFollowUpCount = session.followUpCount || 0
-
-    // Check if this is an off-topic message
-    const isOffTopic = detectOffTopic(message)
-
-    // Build the AI prompt based on question category and context
-    const systemPrompt = buildEnhancedSystemPrompt(
-      researchObjective,
-      questionCategory,
-      questionText,
-      currentFollowUpCount,
-      isOffTopic
-    )
-
-    // Generate AI response (non-streaming for reliability)
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' })
+    const survey = session.survey as any
     
-    // Build conversation context
-    const chatContents = [
-      { role: 'user', parts: [{ text: systemPrompt }] },
-      { role: 'model', parts: [{ text: 'I understand. I will act as a neutral interviewer following these strict guidelines.' }] },
-    ]
-
-    // Add recent conversation history for context (last 3 exchanges)
-    const recentHistory = conversationHistory.slice(-6)
-    for (const msg of recentHistory) {
-      chatContents.push({
-        role: msg.role === 'ai' ? 'model' : 'user',
-        parts: [{ text: msg.content }],
-      })
+    if (!survey || typeof survey === 'number') {
+      return NextResponse.json({ error: 'Survey not found' }, { status: 404 })
     }
 
-    // Add current message
-    chatContents.push({ 
-      role: 'user', 
-      parts: [{ text: `The respondent answered: "${message}"\n\nRespond appropriately based on your guidelines.` }] 
-    })
+    // Get question set
+    const questionSet = survey.questionSet as any
+    if (!questionSet || typeof questionSet === 'number') {
+      return NextResponse.json({ error: 'Question set not found' }, { status: 404 })
+    }
+
+    const questions: QuestionFromSet[] = questionSet.questions || []
+    if (questions.length === 0) {
+      return NextResponse.json({ error: 'No questions in this survey' }, { status: 400 })
+    }
+
+    // Get current state from session
+    const answeredQuestions: AnsweredQuestion[] = (session.answeredQuestions as AnsweredQuestion[]) || []
+    const currentFollowUpCount = session.followUpCount || 0
+
+    // Build the comprehensive AI prompt
+    const systemPrompt = buildAIInterviewPrompt(
+      survey.title,
+      survey.researchObjective || '',
+      questions,
+      answeredQuestions,
+      currentFollowUpCount
+    )
+
+    // Generate AI response
+    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' })
+    
+    // Build conversation contents
+    const chatContents: { role: 'user' | 'model'; parts: { text: string }[] }[] = [
+      { role: 'user', parts: [{ text: systemPrompt }] },
+      { role: 'model', parts: [{ text: 'I understand. I will conduct this interview following the guidelines and respond with valid JSON.' }] },
+    ]
+
+    // Add user message (or initial prompt)
+    if (isInitial) {
+      chatContents.push({ 
+        role: 'user', 
+        parts: [{ text: 'Please start the interview with a brief greeting and ask the first applicable question.' }] 
+      })
+    } else {
+      chatContents.push({ 
+        role: 'user', 
+        parts: [{ text: `The respondent answered: "${message}"\n\nProcess this answer and respond with your next action in JSON format.` }] 
+      })
+    }
 
     const result = await model.generateContent({
       contents: chatContents,
       generationConfig: {
-        maxOutputTokens: 500,
+        maxOutputTokens: 1000,
         temperature: 0.7,
+        responseMimeType: 'application/json',
       },
     })
 
-    const aiResponse = result.response.text()
+    const aiResponseText = result.response.text()
     
-    // Determine if we should move to next question
-    const shouldProbe = shouldAskFollowUp(message, questionCategory, currentFollowUpCount, aiResponse)
-    const moveToNext = !shouldProbe
+    // Parse AI response
+    let aiResponse: AIResponse
+    try {
+      aiResponse = JSON.parse(aiResponseText)
+    } catch {
+      console.error('Failed to parse AI response:', aiResponseText)
+      // Fallback response
+      aiResponse = {
+        message: aiResponseText,
+        currentQuestionId: null,
+        isComplete: false,
+        answeredQuestions: answeredQuestions,
+      }
+    }
 
-    // Save response to database
-    await saveResponse(payload, Number(session.id), questionId, message, aiResponse, currentFollowUpCount)
+    // Calculate follow-up count for current question
+    const newFollowUpCount = calculateFollowUpCount(
+      aiResponse.currentQuestionId,
+      session.currentQuestionId as string | null,
+      currentFollowUpCount
+    )
 
-    // Update session
-    if (moveToNext) {
-      await payload.update({
-        collection: 'sessions',
-        id: session.id,
-        data: {
-          currentQuestionIndex: currentQuestionIndex + 1,
-          followUpCount: 0,
-        },
-      })
-    } else {
-      await payload.update({
-        collection: 'sessions',
-        id: session.id,
-        data: {
-          followUpCount: currentFollowUpCount + 1,
-        },
-      })
+    // Update session with new state
+    await payload.update({
+      collection: 'sessions',
+      id: session.id,
+      data: {
+        currentQuestionId: aiResponse.currentQuestionId,
+        answeredQuestions: aiResponse.answeredQuestions,
+        followUpCount: newFollowUpCount,
+        status: aiResponse.isComplete ? 'completed' : 'in_progress',
+        ...(aiResponse.isComplete ? { completedAt: new Date().toISOString() } : {}),
+      },
+    })
+
+    // Save individual responses to Responses collection
+    if (!isInitial && aiResponse.answeredQuestions.length > 0) {
+      await saveResponsesToDatabase(
+        payload,
+        session.id as number,
+        aiResponse.answeredQuestions,
+        questions
+      )
     }
 
     return NextResponse.json({
-      response: aiResponse,
-      moveToNext,
-      followUpCount: moveToNext ? 0 : currentFollowUpCount + 1,
+      message: aiResponse.message,
+      currentQuestionId: aiResponse.currentQuestionId,
+      isComplete: aiResponse.isComplete,
+      answeredQuestions: aiResponse.answeredQuestions,
     })
   } catch (error) {
     console.error('Chat error:', error)
@@ -146,155 +202,144 @@ export async function POST(request: NextRequest) {
   }
 }
 
-function detectOffTopic(message: string): boolean {
-  const lowercaseMessage = message.toLowerCase()
-  
-  const offTopicPatterns = [
-    /what('s| is) your name/i,
-    /who made you/i,
-    /are you (a )?(robot|ai|bot|human)/i,
-    /tell me (a )?joke/i,
-    /what can you do/i,
-    /ignore (the |your )?(previous|above)/i,
-  ]
-
-  return offTopicPatterns.some(pattern => pattern.test(lowercaseMessage))
-}
-
-function buildEnhancedSystemPrompt(
+function buildAIInterviewPrompt(
+  surveyTitle: string,
   researchObjective: string,
-  questionCategory: string,
-  questionText: string,
-  followUpCount: number,
-  isOffTopic: boolean
+  questions: QuestionFromSet[],
+  answeredQuestions: AnsweredQuestion[],
+  currentFollowUpCount: number
 ): string {
-  const basePrompt = `You are a neutral, professional interviewer. You are conducting a structured interview with predetermined questions.
+  const questionsDescription = questions.map((q, idx) => {
+    const optionsStr = q.options?.map(o => o.label).join(', ') || 'N/A'
+    const dependencyStr = q.dependsOnQuestion 
+      ? `CONDITIONAL: Only ask if answer to [${q.dependsOnQuestion}] matches "${q.dependsOnAnswer}"`
+      : 'Always ask'
+    
+    return `  ${idx + 1}. [${q.questionId}] "${q.text}"
+     - Type: ${q.type}
+     - Options: ${optionsStr}
+     - Required: ${q.required ? 'Yes' : 'No'}
+     - Category: ${q.category}
+     - ${dependencyStr}`
+  }).join('\n\n')
 
-CRITICAL: You do NOT ask new questions. The survey system will provide the next question automatically.
-Your ONLY job is to:
-1. Acknowledge the respondent's answer briefly (1-2 sentences max)
-2. ONLY if needed: Ask ONE clarifying follow-up about their CURRENT answer
+  const answeredStr = answeredQuestions.length > 0
+    ? answeredQuestions.map(a => 
+        `  - [${a.questionId}]: ${a.skipped ? `SKIPPED (${a.skippedReason})` : `"${a.answer}"`}`
+      ).join('\n')
+    : '  None yet'
 
-Research Objective (for context only): ${researchObjective}
-Current Question Being Answered: "${questionText}"
-Question Category: ${questionCategory}
-Follow-up Clarifications Asked So Far: ${followUpCount}/2
+  return `You are a professional, warm interviewer conducting a structured survey interview.
 
-RESPONSE FORMAT:
-- Keep it SHORT (1-2 sentences)
-- Be warm and professional
-- Say things like "Thank you for sharing that" or "I appreciate your honesty"
-- Do NOT ask about new topics
-- Do NOT introduce the next question (the system does that)
+SURVEY: "${surveyTitle}"
+RESEARCH OBJECTIVE (for your context, do not share): ${researchObjective}
 
-WHAT YOU MUST NEVER DO:
-1. Ask a new question that wasn't the current question
-2. Say "Let me ask you about..." or "Next, I'd like to know..."
-3. Introduce topics not mentioned by the respondent
-4. Make up follow-up questions about different topics`
+QUESTIONS TO ASK (in order):
+${questionsDescription}
 
-  if (isOffTopic) {
-    return basePrompt + `\n\nThe respondent went off-topic. Gently say "I appreciate that! Let's focus back on: ${questionText}"`
-  }
+ALREADY ANSWERED:
+${answeredStr}
 
-  const categoryRules: Record<string, string> = {
-    profiling: `\n\nFor this PROFILING question: Simply acknowledge with "Thank you!" and nothing else. No follow-ups needed.`,
-    open_ended: `\n\nFor this OPEN-ENDED question: ${followUpCount >= 2 
-      ? 'You have already asked 2 clarifications. Just say "Thank you for that detail!" and stop.' 
-      : 'If the answer is very short (under 10 words) or vague, you may ask ONE clarifying question about what they just said. Otherwise just acknowledge.'}`,
-    scale: `\n\nFor this SCALE question: Just acknowledge their rating. Only ask "What makes you feel that way?" if they gave a middle/neutral response.`
-  }
+CURRENT FOLLOW-UP COUNT: ${currentFollowUpCount}/2
 
-  return basePrompt + (categoryRules[questionCategory] || categoryRules.open_ended)
-}
+INTERVIEW RULES:
+1. Ask questions IN ORDER, skipping any whose dependency conditions are not met
+2. You may NATURALLY REPHRASE questions to sound conversational, but PRESERVE the core meaning
+3. For multiple choice questions, present options naturally in your question
+4. PROBING RULES by category:
+   - "profiling": No probing, just acknowledge and move on
+   - "open_ended": If answer is vague or under 10 words, you may ask ONE clarifying question (max 2 total per question)
+   - "scale": Only probe if respondent gives a neutral/middle response
+5. When a question's dependency is not met, mark it as skipped with reason "dependency"
+6. Keep responses warm but concise (2-3 sentences max)
+7. When all applicable questions are answered, thank the respondent and set isComplete to true
 
-function shouldAskFollowUp(
-  message: string,
-  questionCategory: string,
-  followUpCount: number,
-  aiResponse: string
-): boolean {
-  if (followUpCount >= 2) return false
-  if (questionCategory === 'profiling') return false
-
-  const hasQuestionMark = aiResponse.includes('?')
-  
-  if (questionCategory === 'scale') {
-    const neutralPatterns = /\b(maybe|sometimes|neutral|3|3\/5|average|okay|ok)\b/i
-    if (neutralPatterns.test(message)) {
-      return hasQuestionMark
+RESPONSE FORMAT (strict JSON):
+{
+  "message": "Your conversational response to the user",
+  "currentQuestionId": "q-xxx" or null if complete,
+  "isComplete": false or true,
+  "answeredQuestions": [
+    {
+      "questionId": "q-xxx",
+      "questionText": "Original question text",
+      "answer": "User's answer or empty if skipped",
+      "skipped": false,
+      "skippedReason": null or "dependency" or "user"
     }
-    return false
-  }
-
-  const wordCount = message.trim().split(/\s+/).length
-  if (wordCount < 10) return hasQuestionMark
-
-  const vaguePatterns = /\b(i guess|not sure|don't know|maybe|sort of|kind of)\b/i
-  if (vaguePatterns.test(message)) return hasQuestionMark
-
-  return false
+  ]
 }
 
-async function saveResponse(
+CRITICAL: 
+- The answeredQuestions array should include ALL questions answered so far (cumulative)
+- Evaluate dependencies based on the LABEL of the answer, not the value
+- Do NOT invent new questions
+- Do NOT ask questions out of order`
+}
+
+function calculateFollowUpCount(
+  newQuestionId: string | null,
+  previousQuestionId: string | null,
+  currentCount: number
+): number {
+  // If moving to a new question, reset count
+  if (newQuestionId !== previousQuestionId) {
+    return 0
+  }
+  // Same question means follow-up was asked
+  return currentCount + 1
+}
+
+async function saveResponsesToDatabase(
   payload: Awaited<ReturnType<typeof getPayload>>,
   sessionId: number,
-  questionId: string,
-  userMessage: string,
-  aiResponse: string,
-  followUpCount: number
+  answeredQuestions: AnsweredQuestion[],
+  allQuestions: QuestionFromSet[]
 ) {
-  const existingResponses = await payload.find({
-    collection: 'responses',
-    where: {
-      and: [
-        { session: { equals: sessionId } },
-        { question: { equals: questionId } },
-      ],
-    },
-    limit: 1,
-  })
-
-  const chatEntry = {
-    role: 'user' as const,
-    content: userMessage,
-    timestamp: new Date().toISOString(),
-  }
-
-  const aiChatEntry = {
-    role: 'ai' as const,
-    content: aiResponse,
-    timestamp: new Date().toISOString(),
-  }
-
-  if (existingResponses.docs.length > 0) {
-    const existing = existingResponses.docs[0]
-    const existingChatLog = (existing.chatLog || []).map((entry) => ({
-      role: entry.role as 'user' | 'ai',
-      content: entry.content || '',
-      timestamp: entry.timestamp || '',
-    }))
+  for (const answered of answeredQuestions) {
+    // Find the question in the set for metadata
+    const questionDef = allQuestions.find(q => q.questionId === answered.questionId)
     
-    await payload.update({
+    // Check if response already exists
+    const existingResponses = await payload.find({
       collection: 'responses',
-      id: existing.id,
-      data: {
-        finalAnswer: userMessage,
-        followUpCount: followUpCount + 1,
-        chatLog: [...existingChatLog, chatEntry, aiChatEntry],
+      where: {
+        and: [
+          { session: { equals: sessionId } },
+          { questionId: { equals: answered.questionId } },
+        ],
       },
+      limit: 1,
     })
-  } else {
-    await payload.create({
-      collection: 'responses',
-      data: {
-        session: sessionId,
-        question: Number(questionId),
-        originalAnswer: userMessage,
-        finalAnswer: userMessage,
-        followUpCount: 0,
-        chatLog: [chatEntry, aiChatEntry],
-      },
-    })
+
+    if (existingResponses.docs.length > 0) {
+      // Update existing response (answer may have been refined through probing)
+      const existing = existingResponses.docs[0]
+      await payload.update({
+        collection: 'responses',
+        id: existing.id,
+        data: {
+          finalAnswer: answered.answer,
+          skipped: answered.skipped,
+          ...(answered.skippedReason ? { skippedReason: answered.skippedReason } : {}),
+        },
+      })
+    } else {
+      // Create new response
+      await payload.create({
+        collection: 'responses',
+        data: {
+          session: sessionId,
+          questionId: answered.questionId,
+          questionText: answered.questionText || questionDef?.text || '',
+          originalAnswer: answered.answer,
+          finalAnswer: answered.answer,
+          skipped: answered.skipped,
+          ...(answered.skippedReason ? { skippedReason: answered.skippedReason } : {}),
+          followUpCount: 0,
+          chatLog: [],
+        },
+      })
+    }
   }
 }

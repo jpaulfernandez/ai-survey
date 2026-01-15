@@ -70,7 +70,7 @@ export interface Config {
     users: User;
     media: Media;
     surveys: Survey;
-    questions: Question;
+    'question-sets': QuestionSet;
     sessions: Session;
     responses: Response;
     'payload-kv': PayloadKv;
@@ -83,7 +83,7 @@ export interface Config {
     users: UsersSelect<false> | UsersSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     surveys: SurveysSelect<false> | SurveysSelect<true>;
-    questions: QuestionsSelect<false> | QuestionsSelect<true>;
+    'question-sets': QuestionSetsSelect<false> | QuestionSetsSelect<true>;
     sessions: SessionsSelect<false> | SessionsSelect<true>;
     responses: ResponsesSelect<false> | ResponsesSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
@@ -196,55 +196,73 @@ export interface Survey {
    */
   status: 'draft' | 'published' | 'closed';
   /**
-   * Questions in this survey
+   * Question set for this survey
    */
-  questions?: (number | Question)[] | null;
+  questionSet?: (number | null) | QuestionSet;
   createdBy?: (number | null) | User;
   updatedAt: string;
   createdAt: string;
 }
 /**
- * Survey questions with AI behavior configuration
+ * Reusable sets of survey questions with dependency logic
  *
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "questions".
+ * via the `definition` "question-sets".
  */
-export interface Question {
+export interface QuestionSet {
   id: number;
   /**
-   * Parent survey
+   * Name for this question set (e.g., "Customer Feedback Questions")
    */
-  survey: number | Survey;
+  name: string;
   /**
-   * Display order in survey
+   * Optional description of what this question set covers
    */
-  order: number;
+  description?: string | null;
   /**
-   * Question text shown to respondents
+   * Questions in this set (drag to reorder)
    */
-  text: string;
-  /**
-   * Expected answer format
-   */
-  type: 'short_text' | 'long_text' | 'multiple_choice' | 'multi_select' | 'likert';
-  /**
-   * Options for multiple choice or Likert scale questions
-   */
-  options?:
-    | {
-        label: string;
-        value: string;
-        id?: string | null;
-      }[]
-    | null;
-  /**
-   * Is this question required?
-   */
-  required?: boolean | null;
-  /**
-   * AI Behavior: Profiling = No probing | Open-Ended = Up to 2 follow-ups | Scale = Probe neutral responses
-   */
-  category: 'profiling' | 'open_ended' | 'scale';
+  questions: {
+    /**
+     * Unique identifier for this question
+     */
+    questionId: string;
+    /**
+     * Question text shown to respondents
+     */
+    text: string;
+    /**
+     * Expected answer format
+     */
+    type: 'short_text' | 'long_text' | 'multiple_choice' | 'multi_select' | 'likert';
+    /**
+     * Options for multiple choice or Likert scale questions
+     */
+    options?:
+      | {
+          label: string;
+          value: string;
+          id?: string | null;
+        }[]
+      | null;
+    /**
+     * Is this question required?
+     */
+    required?: boolean | null;
+    /**
+     * AI Behavior: Profiling = No probing | Open-Ended = Up to 2 follow-ups | Scale = Probe neutral responses
+     */
+    category: 'profiling' | 'open_ended' | 'scale';
+    /**
+     * Question ID this depends on (leave empty if always shown)
+     */
+    dependsOnQuestion?: string | null;
+    /**
+     * Show only if parent answer matches this label
+     */
+    dependsOnAnswer?: string | null;
+    id?: string | null;
+  }[];
   updatedAt: string;
   createdAt: string;
 }
@@ -269,9 +287,25 @@ export interface Session {
    */
   status: 'in_progress' | 'completed' | 'abandoned';
   /**
-   * Current question in the survey flow
+   * Legacy: Current question in the survey flow
    */
   currentQuestionIndex?: number | null;
+  /**
+   * Current question ID being asked
+   */
+  currentQuestionId?: string | null;
+  /**
+   * Array of answered questions: { questionId, answer, skipped }[]
+   */
+  answeredQuestions?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   /**
    * Number of follow-ups for current question
    */
@@ -324,9 +358,13 @@ export interface Response {
    */
   session: number | Session;
   /**
-   * Question being answered
+   * Question ID from the question set
    */
-  question: number | Question;
+  questionId: string;
+  /**
+   * Original question text (for reference)
+   */
+  questionText?: string | null;
   /**
    * First answer given by respondent
    */
@@ -343,6 +381,10 @@ export interface Response {
    * Whether this question was skipped
    */
   skipped?: boolean | null;
+  /**
+   * Reason question was skipped
+   */
+  skippedReason?: ('dependency' | 'user') | null;
   /**
    * Full chat transcript for this question
    */
@@ -402,8 +444,8 @@ export interface PayloadLockedDocument {
         value: number | Survey;
       } | null)
     | ({
-        relationTo: 'questions';
-        value: number | Question;
+        relationTo: 'question-sets';
+        value: number | QuestionSet;
       } | null)
     | ({
         relationTo: 'sessions';
@@ -505,29 +547,37 @@ export interface SurveysSelect<T extends boolean = true> {
   description?: T;
   researchObjective?: T;
   status?: T;
-  questions?: T;
+  questionSet?: T;
   createdBy?: T;
   updatedAt?: T;
   createdAt?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "questions_select".
+ * via the `definition` "question-sets_select".
  */
-export interface QuestionsSelect<T extends boolean = true> {
-  survey?: T;
-  order?: T;
-  text?: T;
-  type?: T;
-  options?:
+export interface QuestionSetsSelect<T extends boolean = true> {
+  name?: T;
+  description?: T;
+  questions?:
     | T
     | {
-        label?: T;
-        value?: T;
+        questionId?: T;
+        text?: T;
+        type?: T;
+        options?:
+          | T
+          | {
+              label?: T;
+              value?: T;
+              id?: T;
+            };
+        required?: T;
+        category?: T;
+        dependsOnQuestion?: T;
+        dependsOnAnswer?: T;
         id?: T;
       };
-  required?: T;
-  category?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -540,6 +590,8 @@ export interface SessionsSelect<T extends boolean = true> {
   survey?: T;
   status?: T;
   currentQuestionIndex?: T;
+  currentQuestionId?: T;
+  answeredQuestions?: T;
   followUpCount?: T;
   consentGiven?: T;
   consentTimestamp?: T;
@@ -558,11 +610,13 @@ export interface SessionsSelect<T extends boolean = true> {
  */
 export interface ResponsesSelect<T extends boolean = true> {
   session?: T;
-  question?: T;
+  questionId?: T;
+  questionText?: T;
   originalAnswer?: T;
   finalAnswer?: T;
   followUpCount?: T;
   skipped?: T;
+  skippedReason?: T;
   chatLog?:
     | T
     | {

@@ -79,12 +79,12 @@ export const Surveys: CollectionConfig = {
       },
     },
     {
-      name: 'questions',
+      name: 'questionSet',
       type: 'relationship',
-      relationTo: 'questions',
-      hasMany: true,
+      relationTo: 'question-sets',
+      hasMany: false,
       admin: {
-        description: 'Questions in this survey',
+        description: 'Question set for this survey',
       },
     },
     {
@@ -115,8 +115,8 @@ export const Surveys: CollectionConfig = {
           if (!data.researchObjective || data.researchObjective.trim() === '') {
             throw new Error('Research Objective is required before publishing')
           }
-          if (!data.questions || data.questions.length === 0) {
-            throw new Error('At least one question is required before publishing')
+          if (!data.questionSet) {
+            throw new Error('A question set is required before publishing')
           }
         }
         return data

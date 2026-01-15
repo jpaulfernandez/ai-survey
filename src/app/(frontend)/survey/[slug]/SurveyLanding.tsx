@@ -103,7 +103,11 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
 
         {/* Question Count */}
         <p className="question-count">
-          {Array.isArray(survey.questions) ? survey.questions.length : 0} questions • Approx 5-10 minutes
+          {(() => {
+            const qs = survey.questionSet as any
+            const count = qs?.questions?.length || 0
+            return `${count} questions`
+          })()} • Approx 5-10 minutes
         </p>
       </div>
 

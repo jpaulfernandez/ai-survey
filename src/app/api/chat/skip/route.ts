@@ -5,7 +5,7 @@ import configPromise from '@/payload.config'
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { sessionId, questionId } = body
+    const { sessionId, questionId, questionText } = body
 
     if (!sessionId || !questionId) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
@@ -31,23 +31,35 @@ export async function POST(request: NextRequest) {
       collection: 'responses',
       data: {
         session: session.id,
-        question: questionId,
+        questionId: questionId,
+        questionText: questionText || '',
         skipped: true,
-        originalAnswer: null,
-        finalAnswer: null,
+        skippedReason: 'user',
+        originalAnswer: '',
+        finalAnswer: '',
         followUpCount: 0,
         chatLog: [],
       },
     })
 
-    // Update session to move to next question
-    const currentIndex = session.currentQuestionIndex || 0
+    // Update session answeredQuestions
+    const currentAnswered = (session.answeredQuestions as any[]) || []
+    const updatedAnswered = [
+      ...currentAnswered,
+      {
+        questionId,
+        questionText: questionText || '',
+        answer: '',
+        skipped: true,
+        skippedReason: 'user',
+      },
+    ]
+
     await payload.update({
       collection: 'sessions',
       id: session.id,
       data: {
-        currentQuestionIndex: currentIndex + 1,
-        followUpCount: 0,
+        answeredQuestions: updatedAnswered,
       },
     })
 

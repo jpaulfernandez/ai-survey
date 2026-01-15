@@ -4,7 +4,7 @@ export const Responses: CollectionConfig = {
   slug: 'responses',
   admin: {
     useAsTitle: 'id',
-    defaultColumns: ['session', 'question', 'originalAnswer', 'followUpCount', 'wordCount', 'createdAt'],
+    defaultColumns: ['session', 'questionId', 'originalAnswer', 'followUpCount', 'wordCount', 'createdAt'],
     description: 'Individual responses to survey questions',
     group: 'Responses',
   },
@@ -26,12 +26,19 @@ export const Responses: CollectionConfig = {
       },
     },
     {
-      name: 'question',
-      type: 'relationship',
-      relationTo: 'questions',
+      name: 'questionId',
+      type: 'text',
       required: true,
+      index: true,
       admin: {
-        description: 'Question being answered',
+        description: 'Question ID from the question set',
+      },
+    },
+    {
+      name: 'questionText',
+      type: 'text',
+      admin: {
+        description: 'Original question text (for reference)',
       },
     },
     {
@@ -62,6 +69,18 @@ export const Responses: CollectionConfig = {
       defaultValue: false,
       admin: {
         description: 'Whether this question was skipped',
+      },
+    },
+    {
+      name: 'skippedReason',
+      type: 'select',
+      options: [
+        { label: 'Dependency not met', value: 'dependency' },
+        { label: 'User skipped', value: 'user' },
+      ],
+      admin: {
+        description: 'Reason question was skipped',
+        condition: (data) => data?.skipped,
       },
     },
     {

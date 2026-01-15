@@ -13,6 +13,31 @@ export async function GET(request: NextRequest) {
 
     const payload = await getPayload({ config: configPromise })
 
+    // Get survey with question set
+    const survey = await payload.findByID({
+      collection: 'surveys',
+      id: Number(surveyId),
+      depth: 2,
+    })
+
+    if (!survey) {
+      return NextResponse.json({ error: 'Survey not found' }, { status: 404 })
+    }
+
+    // Get questions from question set
+    const questionSet = survey.questionSet as any
+    const questions = questionSet?.questions || []
+
+    // Build question lookup map by questionId
+    const questionMap = new Map<string, { text: string; order: number; category: string }>()
+    questions.forEach((q: any, idx: number) => {
+      questionMap.set(q.questionId, {
+        text: q.text,
+        order: idx + 1,
+        category: q.category,
+      })
+    })
+
     // Get all sessions for this survey
     const sessions = await payload.find({
       collection: 'sessions',
@@ -21,7 +46,7 @@ export async function GET(request: NextRequest) {
       limit: 1000,
     })
 
-    // Get all responses with question data
+    // Get all responses
     const responses = await payload.find({
       collection: 'responses',
       where: {
@@ -29,16 +54,8 @@ export async function GET(request: NextRequest) {
           in: sessions.docs.map(s => s.id),
         },
       },
-      depth: 1,
+      depth: 0,
       limit: 10000,
-    })
-
-    // Get questions for this survey
-    const questions = await payload.find({
-      collection: 'questions',
-      where: { survey: { equals: surveyId } },
-      sort: 'order',
-      limit: 100,
     })
 
     // Build CSV rows
@@ -59,35 +76,39 @@ export async function GET(request: NextRequest) {
       'FollowUpCount',
       'WordCount',
       'Skipped',
+      'SkippedReason',
       'SubmittedAt',
     ].map(escapeCSV).join(','))
 
     // Data rows
     for (const session of sessions.docs) {
       const sessionResponses = responses.docs.filter(r => {
-        const sessionId = typeof r.session === 'object' ? r.session.id : r.session
-        return sessionId === session.id
+        const sId = typeof r.session === 'object' ? r.session.id : r.session
+        return sId === session.id
       })
 
       for (const response of sessionResponses) {
-        const question = typeof response.question === 'object' 
-          ? response.question 
-          : questions.docs.find(q => q.id === response.question)
+        const questionInfo = questionMap.get(response.questionId) || {
+          text: response.questionText || '',
+          order: 0,
+          category: '',
+        }
 
         csvRows.push([
           session.sessionId || '',
           session.respondentEmail || '',
           session.status || '',
           session.qualityTag || '',
-          question?.id?.toString() || '',
-          question?.order?.toString() || '',
-          question?.text || '',
-          question?.category || '',
+          response.questionId || '',
+          questionInfo.order.toString(),
+          response.questionText || questionInfo.text,
+          questionInfo.category,
           response.originalAnswer || '',
           response.finalAnswer || '',
           response.followUpCount?.toString() || '0',
           response.wordCount?.toString() || '0',
           response.skipped ? 'Yes' : 'No',
+          response.skippedReason || '',
           response.createdAt || '',
         ].map(escapeCSV).join(','))
       }

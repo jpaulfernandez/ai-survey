@@ -53,7 +53,21 @@ export const Sessions: CollectionConfig = {
       type: 'number',
       defaultValue: 0,
       admin: {
-        description: 'Current question in the survey flow',
+        description: 'Legacy: Current question in the survey flow',
+      },
+    },
+    {
+      name: 'currentQuestionId',
+      type: 'text',
+      admin: {
+        description: 'Current question ID being asked',
+      },
+    },
+    {
+      name: 'answeredQuestions',
+      type: 'json',
+      admin: {
+        description: 'Array of answered questions: { questionId, answer, skipped }[]',
       },
     },
     {

@@ -1,12 +1,26 @@
 'use client'
 
 import React, { useState, useRef, useEffect, useCallback } from 'react'
-import type { Survey, Session, Question } from '@/payload-types'
+import type { Survey, Session } from '@/payload-types'
 
 interface Message {
   role: 'ai' | 'user'
   content: string
   timestamp: Date
+}
+
+interface AnsweredQuestion {
+  questionId: string
+  questionText: string
+  answer: string
+  skipped: boolean
+  skippedReason?: 'dependency' | 'user'
+}
+
+interface SurveyState {
+  currentQuestionId: string | null
+  answeredQuestions: AnsweredQuestion[]
+  isComplete: boolean
 }
 
 interface ChatInterfaceProps {
@@ -19,103 +33,107 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
   const [messages, setMessages] = useState<Message[]>([])
   const [inputValue, setInputValue] = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  const [isLoadingHistory, setIsLoadingHistory] = useState(true)
-  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(session.currentQuestionIndex || 0)
-  const [isCompleted, setIsCompleted] = useState(false)
-  const [questions, setQuestions] = useState<Question[]>([])
+  const [isInitializing, setIsInitializing] = useState(true)
+  const [surveyState, setSurveyState] = useState<SurveyState>({
+    currentQuestionId: null,
+    answeredQuestions: [],
+    isComplete: false,
+  })
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const hasInitialized = useRef(false)
-  
-  const currentQuestion = questions[currentQuestionIndex]
-
-  // Load existing chat history on mount (for session resume)
-  const loadChatHistory = useCallback(async () => {
-    try {
-      const response = await fetch(`/api/sessions/${sessionId}/history`)
-      if (response.ok) {
-        const data = await response.json()
-        if (data.messages && data.messages.length > 0) {
-          setMessages(data.messages.map((m: { role: string; content: string; timestamp: string }) => ({
-            role: m.role as 'ai' | 'user',
-            content: m.content,
-            timestamp: new Date(m.timestamp),
-          })))
-          setCurrentQuestionIndex(data.currentQuestionIndex || 0)
-          return true // History loaded
-        }
-      }
-    } catch (error) {
-      console.error('Failed to load chat history:', error)
-    }
-    return false // No history
-  }, [sessionId])
 
   // Scroll to bottom when messages change
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
-  // Fetch questions on mount
-  useEffect(() => {
-    const fetchQuestions = async () => {
-      try {
-        // Check if questions are already populated (objects vs IDs)
-        const surveyQuestions = survey.questions as any[] || []
-        const hasPopulatedQuestions = surveyQuestions.length > 0 && 
-          typeof surveyQuestions[0] === 'object' && 
-          surveyQuestions[0].text
+  // Initialize interview - AI gives first message
+  const initializeInterview = useCallback(async () => {
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId,
+          surveyId: survey.id,
+          isInitial: true,
+        }),
+      })
 
-        if (hasPopulatedQuestions) {
-          // Sort by order field
-          const sorted = [...surveyQuestions].sort((a, b) => (a.order || 0) - (b.order || 0))
-          setQuestions(sorted as Question[])
-        } else {
-          // Fetch questions for this survey
-          const response = await fetch(`/api/questions?survey=${survey.id}`)
-          if (response.ok) {
-            const data = await response.json()
-            const sorted = (data.docs || []).sort((a: Question, b: Question) => 
-              (a.order || 0) - (b.order || 0)
-            )
-            setQuestions(sorted)
-          }
-        }
-      } catch (error) {
-        console.error('Failed to fetch questions:', error)
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to start interview')
       }
-    }
-    fetchQuestions()
-  }, [survey.id, survey.questions])
 
-  // Initialize chat - either resume or start fresh
+      setMessages([{
+        role: 'ai',
+        content: data.message,
+        timestamp: new Date(),
+      }])
+
+      setSurveyState({
+        currentQuestionId: data.currentQuestionId,
+        answeredQuestions: data.answeredQuestions || [],
+        isComplete: data.isComplete,
+      })
+    } catch (error) {
+      console.error('Failed to initialize interview:', error)
+      setMessages([{
+        role: 'ai',
+        content: 'I apologize, but I encountered an issue starting the interview. Please refresh the page to try again.',
+        timestamp: new Date(),
+      }])
+    } finally {
+      setIsInitializing(false)
+    }
+  }, [sessionId, survey.id])
+
+  // Load existing session or start fresh
   useEffect(() => {
-    if (hasInitialized.current || questions.length === 0) return
+    if (hasInitialized.current) return
     hasInitialized.current = true
 
-    const initializeChat = async () => {
-      setIsLoadingHistory(true)
-      const hasHistory = await loadChatHistory()
-      setIsLoadingHistory(false)
+    const loadSession = async () => {
+      // Check if session has existing answered questions
+      const existingAnswers = session.answeredQuestions as AnsweredQuestion[] | null
       
-      const firstQuestion = questions[currentQuestionIndex]
-      if (!hasHistory && firstQuestion) {
-        // Fresh start - show greeting with first question included
-        setMessages([
-          {
-            role: 'ai',
-            content: `Hello! Thank you for participating in this interview about "${survey.title}". I'll be asking you some questions, and feel free to share as much detail as you're comfortable with.\n\nLet's begin with our first question:\n\n**${firstQuestion.text}**`,
-            timestamp: new Date(),
+      if (existingAnswers && existingAnswers.length > 0) {
+        // Resume session - load history
+        try {
+          const response = await fetch(`/api/sessions/${sessionId}/history`)
+          if (response.ok) {
+            const data = await response.json()
+            if (data.messages && data.messages.length > 0) {
+              setMessages(data.messages.map((m: { role: string; content: string; timestamp: string }) => ({
+                role: m.role as 'ai' | 'user',
+                content: m.content,
+                timestamp: new Date(m.timestamp),
+              })))
+              setSurveyState({
+                currentQuestionId: session.currentQuestionId as string | null,
+                answeredQuestions: existingAnswers,
+                isComplete: session.status === 'completed',
+              })
+              setIsInitializing(false)
+              return
+            }
           }
-        ])
+        } catch (error) {
+          console.error('Failed to load session history:', error)
+        }
       }
+      
+      // Fresh start or failed to load history
+      await initializeInterview()
     }
-    
-    initializeChat()
-  }, [loadChatHistory, questions, currentQuestionIndex, survey.title])
+
+    loadSession()
+  }, [session, sessionId, initializeInterview])
 
   const handleSendMessage = async () => {
-    if (!inputValue.trim() || isLoading || !currentQuestion) return
+    if (!inputValue.trim() || isLoading || surveyState.isComplete) return
 
     const userMessage = inputValue.trim()
     
@@ -140,20 +158,13 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
     }])
 
     try {
-      // Send to AI chat endpoint
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sessionId,
           surveyId: survey.id,
-          questionId: currentQuestion.id,
           message: userMessage,
-          currentQuestionIndex,
-          researchObjective: survey.researchObjective,
-          questionCategory: currentQuestion.category,
-          questionText: currentQuestion.text,
-          conversationHistory: messages.slice(-6).map(m => ({ role: m.role, content: m.content })),
         }),
       })
 
@@ -166,89 +177,28 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
       // Add AI response
       setMessages(prev => [...prev, {
         role: 'ai',
-        content: data.response,
+        content: data.message,
         timestamp: new Date(),
       }])
 
-      // Handle next question
-      if (data.moveToNext) {
-        if (currentQuestionIndex + 1 < questions.length) {
-          const nextIndex = currentQuestionIndex + 1
-          setCurrentQuestionIndex(nextIndex)
-          const nextQuestion = questions[nextIndex]
-          
-          // Ask next question after a delay
-          setTimeout(() => {
-            setMessages(prev => [...prev, {
-              role: 'ai',
-              content: nextQuestion.text,
-              timestamp: new Date(),
-            }])
-          }, 1500)
-        } else {
-          // Survey complete - update session status
-          await fetch(`/api/sessions/${sessionId}/complete`, { method: 'POST' })
-          setIsCompleted(true)
-          setTimeout(() => {
-            setMessages(prev => [...prev, {
-              role: 'ai',
-              content: "Thank you so much for taking the time to share your thoughts with me today! Your responses have been really valuable. The interview is now complete.",
-              timestamp: new Date(),
-            }])
-          }, 1000)
-        }
-      }
+      // Update survey state
+      setSurveyState({
+        currentQuestionId: data.currentQuestionId,
+        answeredQuestions: data.answeredQuestions || [],
+        isComplete: data.isComplete,
+      })
     } catch (error) {
       console.error('Chat error:', error)
       setMessages(prev => [...prev, {
         role: 'ai',
-        content: error instanceof Error ? error.message : "I apologize, but I encountered an issue. Please try again.",
+        content: error instanceof Error 
+          ? error.message 
+          : "I apologize, but I encountered an issue. Please try again.",
         timestamp: new Date(),
       }])
     } finally {
       setIsLoading(false)
       inputRef.current?.focus()
-    }
-  }
-
-  const handleSkip = async () => {
-    if (!currentQuestion || currentQuestion.required || isLoading) return
-
-    setIsLoading(true)
-
-    try {
-      // Record skip
-      await fetch('/api/chat/skip', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId,
-          questionId: currentQuestion.id,
-        }),
-      })
-
-      if (currentQuestionIndex + 1 < questions.length) {
-        const nextIndex = currentQuestionIndex + 1
-        setCurrentQuestionIndex(nextIndex)
-        const nextQuestion = questions[nextIndex]
-        
-        setMessages(prev => [...prev, {
-          role: 'ai',
-          content: `No problem! Let's move on. ${nextQuestion.text}`,
-          timestamp: new Date(),
-        }])
-      } else {
-        setIsCompleted(true)
-        setMessages(prev => [...prev, {
-          role: 'ai',
-          content: "Thank you for completing the interview! Your responses have been recorded.",
-          timestamp: new Date(),
-        }])
-      }
-    } catch (error) {
-      console.error('Skip error:', error)
-    } finally {
-      setIsLoading(false)
     }
   }
 
@@ -259,28 +209,35 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
     }
   }
 
+  // Calculate progress
+  const questionSet = survey.questionSet as any
+  const totalQuestions = questionSet?.questions?.length || 0
+  const answeredCount = surveyState.answeredQuestions.filter(q => !q.skipped).length
+
   return (
     <div className="chat-container">
       {/* Header */}
       <header className="chat-header">
         <div className="header-content">
           <h1>{survey.title}</h1>
-          <span className="question-progress">
-            Question {currentQuestionIndex + 1} of {questions.length}
-          </span>
+          {totalQuestions > 0 && (
+            <span className="question-progress">
+              {answeredCount} of {totalQuestions} answered
+            </span>
+          )}
         </div>
       </header>
 
       {/* Messages */}
       <div className="messages-container">
-        {isLoadingHistory ? (
+        {isInitializing ? (
           <div className="loading-history">
             <div className="typing-indicator">
               <span className="typing-dot"></span>
               <span className="typing-dot"></span>
               <span className="typing-dot"></span>
             </div>
-            <p>Loading your conversation...</p>
+            <p>Starting interview...</p>
           </div>
         ) : (
           <>
@@ -325,7 +282,7 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
       </div>
 
       {/* Input Area */}
-      {!isCompleted && (
+      {!surveyState.isComplete && (
         <div className="input-container">
           <div className="input-wrapper">
             <textarea
@@ -335,13 +292,13 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
-              disabled={isLoading}
+              disabled={isLoading || isInitializing}
               rows={1}
             />
             <button 
               className="btn-primary send-button"
               onClick={handleSendMessage}
-              disabled={!inputValue.trim() || isLoading}
+              disabled={!inputValue.trim() || isLoading || isInitializing}
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M22 2L11 13" />
@@ -349,16 +306,13 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
               </svg>
             </button>
           </div>
-          
-          {currentQuestion && !currentQuestion.required && (
-            <button 
-              className="skip-button"
-              onClick={handleSkip}
-              disabled={isLoading}
-            >
-              Skip this question
-            </button>
-          )}
+        </div>
+      )}
+
+      {/* Completion Message */}
+      {surveyState.isComplete && (
+        <div className="completion-banner">
+          <p>✓ Interview Complete - Thank you for your participation!</p>
         </div>
       )}
 
@@ -461,27 +415,6 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
           border-radius: var(--radius-lg);
         }
 
-        .skip-button {
-          width: 100%;
-          margin-top: var(--space-3);
-          background: transparent;
-          border: none;
-          color: var(--text-muted);
-          font-size: var(--text-sm);
-          cursor: pointer;
-          padding: var(--space-2);
-          transition: color var(--transition-fast);
-        }
-
-        .skip-button:hover {
-          color: var(--text-primary);
-        }
-
-        .skip-button:disabled {
-          opacity: 0.5;
-          cursor: not-allowed;
-        }
-
         .loading-history {
           display: flex;
           flex-direction: column;
@@ -494,6 +427,18 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
         .loading-history p {
           color: var(--text-secondary);
           font-size: var(--text-sm);
+        }
+
+        .completion-banner {
+          padding: var(--space-4) var(--space-6);
+          background: var(--green-50, #f0fdf4);
+          border-top: 1px solid var(--green-200, #bbf7d0);
+          text-align: center;
+        }
+
+        .completion-banner p {
+          color: var(--green-700, #15803d);
+          font-weight: var(--weight-medium);
         }
 
         /* Mobile responsiveness */

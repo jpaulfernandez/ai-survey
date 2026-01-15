@@ -8,7 +8,7 @@ import sharp from 'sharp'
 import { Users } from './collections/Users'
 import { Media } from './collections/Media'
 import { Surveys } from './collections/Surveys'
-import { Questions } from './collections/Questions'
+import { QuestionSets } from './collections/QuestionSets'
 import { Sessions } from './collections/Sessions'
 import { Responses } from './collections/Responses'
 
@@ -22,7 +22,7 @@ export default buildConfig({
       baseDir: path.resolve(dirname),
     },
   },
-  collections: [Users, Media, Surveys, Questions, Sessions, Responses],
+  collections: [Users, Media, Surveys, QuestionSets, Sessions, Responses],
   editor: lexicalEditor(),
   secret: process.env.PAYLOAD_SECRET || 'PLEASE-CHANGE-ME-FOR-PRODUCTION',
   typescript: {
