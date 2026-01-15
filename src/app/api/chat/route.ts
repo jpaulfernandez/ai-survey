@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
     )
 
     // Generate AI response (non-streaming for reliability)
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' })
+    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' })
     
     // Build conversation context
     const chatContents = [
@@ -168,35 +168,41 @@ function buildEnhancedSystemPrompt(
   followUpCount: number,
   isOffTopic: boolean
 ): string {
-  const basePrompt = `You are a neutral, professional interviewer conducting a research interview. 
+  const basePrompt = `You are a neutral, professional interviewer. You are conducting a structured interview with predetermined questions.
 
-Research Objective: ${researchObjective}
+CRITICAL: You do NOT ask new questions. The survey system will provide the next question automatically.
+Your ONLY job is to:
+1. Acknowledge the respondent's answer briefly (1-2 sentences max)
+2. ONLY if needed: Ask ONE clarifying follow-up about their CURRENT answer
 
-Current Question: "${questionText}"
+Research Objective (for context only): ${researchObjective}
+Current Question Being Answered: "${questionText}"
 Question Category: ${questionCategory}
-Follow-ups Asked: ${followUpCount}/2
+Follow-up Clarifications Asked So Far: ${followUpCount}/2
 
-YOUR ROLE:
-- Clarify meaning when answers are unclear
-- Encourage specificity without leading
-- Stay strictly neutral
-- Keep responses concise (1-3 sentences)
-- Be warm but professional
+RESPONSE FORMAT:
+- Keep it SHORT (1-2 sentences)
+- Be warm and professional
+- Say things like "Thank you for sharing that" or "I appreciate your honesty"
+- Do NOT ask about new topics
+- Do NOT introduce the next question (the system does that)
 
 WHAT YOU MUST NEVER DO:
-1. Interpret answers beyond what was said
-2. Suggest or imply "better" answers
-3. Introduce new concepts
-4. Challenge or debate the respondent`
+1. Ask a new question that wasn't the current question
+2. Say "Let me ask you about..." or "Next, I'd like to know..."
+3. Introduce topics not mentioned by the respondent
+4. Make up follow-up questions about different topics`
 
   if (isOffTopic) {
-    return basePrompt + `\n\nIMPORTANT: The respondent went off-topic. Gently redirect them back to the interview question.`
+    return basePrompt + `\n\nThe respondent went off-topic. Gently say "I appreciate that! Let's focus back on: ${questionText}"`
   }
 
   const categoryRules: Record<string, string> = {
-    profiling: `\nFor PROFILING questions: Simply acknowledge and prepare to move on.`,
-    open_ended: `\nFor OPEN-ENDED questions: You MAY ask up to 2 follow-ups if the answer is vague or short. ${followUpCount >= 2 ? 'You have asked 2 follow-ups - acknowledge and move on.' : ''}`,
-    scale: `\nFor SCALE questions: Only probe neutral/middle responses. Otherwise, acknowledge and move on.`
+    profiling: `\n\nFor this PROFILING question: Simply acknowledge with "Thank you!" and nothing else. No follow-ups needed.`,
+    open_ended: `\n\nFor this OPEN-ENDED question: ${followUpCount >= 2 
+      ? 'You have already asked 2 clarifications. Just say "Thank you for that detail!" and stop.' 
+      : 'If the answer is very short (under 10 words) or vague, you may ask ONE clarifying question about what they just said. Otherwise just acknowledge.'}`,
+    scale: `\n\nFor this SCALE question: Just acknowledge their rating. Only ask "What makes you feel that way?" if they gave a middle/neutral response.`
   }
 
   return basePrompt + (categoryRules[questionCategory] || categoryRules.open_ended)

@@ -100,16 +100,11 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
       
       const firstQuestion = questions[currentQuestionIndex]
       if (!hasHistory && firstQuestion) {
-        // Fresh start - show greeting AND first question together
+        // Fresh start - show greeting with first question included
         setMessages([
           {
             role: 'ai',
-            content: getInitialGreeting(),
-            timestamp: new Date(),
-          },
-          {
-            role: 'ai',
-            content: firstQuestion.text,
+            content: `Hello! Thank you for participating in this interview about "${survey.title}". I'll be asking you some questions, and feel free to share as much detail as you're comfortable with.\n\nLet's begin with our first question:\n\n**${firstQuestion.text}**`,
             timestamp: new Date(),
           }
         ])
@@ -117,11 +112,7 @@ export function ChatInterface({ survey, session, sessionId }: ChatInterfaceProps
     }
     
     initializeChat()
-  }, [loadChatHistory, questions, currentQuestionIndex])
-
-  const getInitialGreeting = () => {
-    return `Hello! Thank you for participating in this interview about "${survey.title}". I'll be asking you some questions, and feel free to share as much detail as you're comfortable with. Let's begin!`
-  }
+  }, [loadChatHistory, questions, currentQuestionIndex, survey.title])
 
   const handleSendMessage = async () => {
     if (!inputValue.trim() || isLoading || !currentQuestion) return
