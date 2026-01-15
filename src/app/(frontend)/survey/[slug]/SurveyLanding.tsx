@@ -50,46 +50,61 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
     }
   }
 
+  // Get question count
+  const questionSet = survey.questionSet as any
+  const questionCount = questionSet?.questions?.length || 0
+
   return (
     <div className="survey-page">
-      <div className="landing-container">
-        {/* Logo/Icon */}
-        <div className="landing-icon">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      {/* Header with close and help buttons */}
+      <header className="page-header">
+        <button className="icon-btn icon-btn-outlined" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M18 6L6 18M6 6l12 12" />
           </svg>
+        </button>
+        <button className="icon-btn icon-btn-outlined" aria-label="Help">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+            <path d="M12 17h.01" />
+          </svg>
+        </button>
+      </header>
+
+      <div className="landing-container">
+        {/* Animated Mascot Avatar */}
+        <div className="mascot-wrapper">
+          <div className="mascot-avatar">
+            <div className="blob blob-1"></div>
+            <div className="blob blob-2"></div>
+            <div className="blob blob-3"></div>
+          </div>
+          <div className="sparkle sparkle-1">✦</div>
+          <div className="sparkle sparkle-2">✦</div>
         </div>
 
-        {/* Title & Description */}
-        <h1 className="landing-title">{survey.title}</h1>
-        {survey.description && (
-          <p className="landing-description">{survey.description}</p>
-        )}
+        {/* Greeting */}
+        <h1 className="landing-title">Hi! I'm your AI companion.</h1>
+        <p className="landing-subtitle">Your AI survey companion</p>
 
-        {/* AI Disclosure */}
-        <div className="ai-disclosure">
-          <div className="ai-disclosure-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="12" cy="12" r="10" />
-              <path d="M12 16v-4" />
-              <path d="M12 8h.01" />
-            </svg>
-          </div>
-          <p>
-            This interview is conducted by an <strong>AI assistant</strong>. 
-            Your responses help researchers understand your experiences better.
+        {/* AI Message Card */}
+        <div className="welcome-card">
+          <span className="card-label">AI ASSISTANT</span>
+          <p className="welcome-message">
+            Ready to share your thoughts? I've got{' '}
+            <strong className="highlight">{questionCount} quick questions</strong>{' '}
+            to help us shape the future of this project.
           </p>
         </div>
 
-        {/* Interview Rules */}
-        <div className="interview-rules">
-          <label>Interview Guidelines</label>
-          <ul>
-            <li>There are no right or wrong answers</li>
-            <li>Answer honestly based on your experience</li>
-            <li>You can skip optional questions</li>
-            <li>Your responses are reviewed by researchers</li>
-          </ul>
+        {/* Time Estimate */}
+        <div className="time-badge">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 6v6l4 2" />
+          </svg>
+          <span>Takes about 2 minutes</span>
         </div>
 
         {/* Start Button */}
@@ -98,16 +113,16 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
           onClick={handleStartClick}
           disabled={isStarting}
         >
-          {isStarting ? 'Starting...' : 'Start Interview'}
+          {isStarting ? 'Starting...' : 'Start Survey'}
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M5 12h14M12 5l7 7-7 7" />
+          </svg>
         </button>
 
-        {/* Question Count */}
-        <p className="question-count">
-          {(() => {
-            const qs = survey.questionSet as any
-            const count = qs?.questions?.length || 0
-            return `${count} questions`
-          })()} • Approx 5-10 minutes
+        {/* Privacy Link */}
+        <p className="privacy-text">
+          By starting, you agree to our{' '}
+          <a href="#" className="link-text link-text-underline">Privacy Policy</a>
         </p>
       </div>
 
@@ -160,100 +175,175 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
         .survey-page {
           min-height: 100vh;
           display: flex;
+          flex-direction: column;
           align-items: center;
-          justify-content: center;
-          padding: var(--space-8);
-          background: var(--paper-white);
+          background: var(--gradient-page);
+          padding: var(--space-6);
+          position: relative;
+        }
+
+        .page-header {
+          position: absolute;
+          top: var(--space-6);
+          left: var(--space-6);
+          right: var(--space-6);
+          display: flex;
+          justify-content: space-between;
         }
 
         .landing-container {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
           text-align: center;
-          max-width: 480px;
+          max-width: 380px;
+          margin-top: var(--space-16);
+          padding-top: var(--space-8);
         }
 
-        .landing-icon {
-          display: inline-flex;
-          padding: var(--space-4);
-          background: var(--orange-100);
-          border-radius: var(--radius-xl);
-          color: var(--primary);
-          margin-bottom: var(--space-6);
+        /* Mascot Avatar with Blobs */
+        .mascot-wrapper {
+          position: relative;
+          width: 120px;
+          height: 120px;
+          margin-bottom: var(--space-8);
+        }
+
+        .mascot-avatar {
+          width: 100%;
+          height: 100%;
+          border-radius: 50%;
+          background: 
+            radial-gradient(circle at 30% 30%, rgba(255,255,255,0.4) 0%, transparent 50%),
+            linear-gradient(180deg, #F9FAFB 0%, #E5E7EB 100%);
+          box-shadow: 
+            var(--shadow-lg),
+            inset 0 -2px 10px rgba(0,0,0,0.1);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          position: relative;
+          overflow: hidden;
+        }
+
+        .blob {
+          position: absolute;
+          border-radius: 50%;
+          filter: blur(1px);
+        }
+
+        .blob-1 {
+          width: 45px;
+          height: 45px;
+          background: linear-gradient(135deg, #FDA4AF 0%, #F472B6 100%);
+          top: 25%;
+          left: 20%;
+          animation: float 3s ease-in-out infinite;
+        }
+
+        .blob-2 {
+          width: 35px;
+          height: 35px;
+          background: linear-gradient(135deg, #5EEAD4 0%, #2DD4BF 100%);
+          top: 35%;
+          right: 22%;
+          animation: float 4s ease-in-out infinite 0.5s;
+        }
+
+        .blob-3 {
+          width: 25px;
+          height: 25px;
+          background: linear-gradient(135deg, #C4B5FD 0%, #A78BFA 100%);
+          bottom: 28%;
+          left: 35%;
+          animation: float 3.5s ease-in-out infinite 1s;
+        }
+
+        .sparkle {
+          position: absolute;
+          font-size: 12px;
+          color: var(--teal-400);
+          animation: pulse 2s ease-in-out infinite;
+        }
+
+        .sparkle-1 {
+          top: 0;
+          right: 10%;
+          animation-delay: 0.3s;
+        }
+
+        .sparkle-2 {
+          bottom: 20%;
+          left: 5%;
+          animation-delay: 0.8s;
+          color: var(--coral-400);
         }
 
         .landing-title {
           font-size: var(--text-2xl);
+          font-weight: var(--weight-bold);
           color: var(--text-primary);
-          margin-bottom: var(--space-4);
+          margin-bottom: var(--space-2);
+          line-height: var(--leading-tight);
         }
 
-        .landing-description {
-          color: var(--text-secondary);
+        .landing-subtitle {
+          font-size: var(--text-base);
+          color: var(--text-muted);
           margin-bottom: var(--space-8);
         }
 
-        .ai-disclosure {
-          display: flex;
-          gap: var(--space-3);
-          background: var(--gray-100);
-          border-radius: var(--radius-lg);
-          padding: var(--space-4);
+        .welcome-card {
+          background: rgba(255, 255, 255, 0.85);
+          backdrop-filter: blur(10px);
+          border-radius: var(--radius-2xl);
+          padding: var(--space-5);
           margin-bottom: var(--space-6);
           text-align: left;
-          border: 1px solid var(--border-light);
+          box-shadow: var(--shadow-md);
+          border: 1px solid rgba(255, 255, 255, 0.5);
+          width: 100%;
         }
 
-        .ai-disclosure-icon {
-          color: var(--primary);
-          flex-shrink: 0;
-        }
-
-        .ai-disclosure p {
-          font-size: var(--text-sm);
-          color: var(--text-secondary);
-        }
-
-        .ai-disclosure strong {
-          color: var(--primary);
-        }
-
-        .interview-rules {
-          text-align: left;
-          margin-bottom: var(--space-8);
-        }
-
-        .interview-rules label {
+        .card-label {
+          font-size: var(--text-xs);
+          font-weight: var(--weight-semibold);
+          color: var(--text-muted);
+          letter-spacing: var(--tracking-wider);
           display: block;
           margin-bottom: var(--space-3);
         }
 
-        .interview-rules ul {
-          list-style: none;
-        }
-
-        .interview-rules li {
-          padding: var(--space-2) 0;
-          padding-left: var(--space-6);
-          position: relative;
+        .welcome-message {
+          font-size: var(--text-base);
           color: var(--text-secondary);
-          font-size: var(--text-sm);
+          line-height: var(--leading-relaxed);
+          margin: 0;
         }
 
-        .interview-rules li::before {
-          content: '✓';
-          position: absolute;
-          left: 0;
-          color: var(--primary);
-          font-weight: var(--weight-bold);
+        .highlight {
+          color: var(--teal-600);
+          font-weight: var(--weight-semibold);
+        }
+
+        .time-badge {
+          display: flex;
+          align-items: center;
+          gap: var(--space-2);
+          color: var(--text-muted);
+          font-size: var(--text-sm);
+          margin-bottom: var(--space-6);
         }
 
         .start-button {
           width: 100%;
-          padding: var(--space-4);
+          max-width: 280px;
+          padding: var(--space-4) var(--space-6);
           font-size: var(--text-base);
+          margin-bottom: var(--space-4);
         }
 
-        .question-count {
-          margin-top: var(--space-4);
+        .privacy-text {
           font-size: var(--text-sm);
           color: var(--text-muted);
         }
@@ -262,7 +352,8 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
         .consent-overlay {
           position: fixed;
           inset: 0;
-          background: rgba(0, 0, 0, 0.5);
+          background: rgba(0, 0, 0, 0.4);
+          backdrop-filter: blur(4px);
           display: flex;
           align-items: center;
           justify-content: center;
@@ -271,7 +362,7 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
         }
 
         .consent-modal {
-          max-width: 480px;
+          max-width: 420px;
           width: 100%;
           animation: slideIn 0.3s ease-out;
         }
@@ -289,7 +380,7 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
 
         .consent-content h3 {
           font-size: var(--text-sm);
-          color: var(--primary);
+          color: var(--teal-600);
           margin-bottom: var(--space-2);
           margin-top: var(--space-4);
           font-weight: var(--weight-semibold);
@@ -302,25 +393,69 @@ export function SurveyLanding({ survey }: SurveyLandingProps) {
         .consent-content p {
           font-size: var(--text-sm);
           color: var(--text-secondary);
+          line-height: var(--leading-relaxed);
         }
 
         .consent-actions {
           display: flex;
-          gap: var(--space-4);
+          gap: var(--space-3);
         }
 
         .consent-actions button {
           flex: 1;
         }
 
-        @keyframes slideIn {
-          from {
-            transform: translateY(16px);
-            opacity: 0;
+        /* Mobile responsiveness */
+        @media (max-width: 480px) {
+          .survey-page {
+            padding: var(--space-4);
           }
-          to {
-            transform: translateY(0);
-            opacity: 1;
+
+          .page-header {
+            top: var(--space-4);
+            left: var(--space-4);
+            right: var(--space-4);
+          }
+
+          .landing-container {
+            margin-top: var(--space-12);
+          }
+
+          .mascot-wrapper {
+            width: 100px;
+            height: 100px;
+          }
+
+          .blob-1 {
+            width: 38px;
+            height: 38px;
+          }
+
+          .blob-2 {
+            width: 28px;
+            height: 28px;
+          }
+
+          .blob-3 {
+            width: 20px;
+            height: 20px;
+          }
+
+          .landing-title {
+            font-size: var(--text-xl);
+          }
+
+          .consent-actions {
+            flex-direction: column;
+          }
+        }
+
+        @keyframes float {
+          0%, 100% {
+            transform: translateY(0) scale(1);
+          }
+          50% {
+            transform: translateY(-8px) scale(1.05);
           }
         }
       `}</style>

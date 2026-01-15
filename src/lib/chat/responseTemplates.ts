@@ -12,13 +12,26 @@ import type { ResponseStrategy } from './postureClassifier'
 import type { QuestionContext } from './answerEvaluator'
 
 // Response templates organized by strategy
+// Natural transition phrases to add variety
+const TRANSITION_PHRASES = [
+  '', // Often no transition, just move on
+  'Building on that... ',
+  'Shifting gears... ',
+  'Moving along... ',
+  'One more thing... ',
+]
+
+function getRandomTransition(): string {
+  return TRANSITION_PHRASES[Math.floor(Math.random() * TRANSITION_PHRASES.length)]
+}
+
 const RESPONSE_TEMPLATES: Record<ResponseStrategy, string[]> = {
   acknowledge_and_advance: [
-    "Thanks for sharing that.",
-    "Got it, thank you.",
-    "Appreciate you sharing that.",
-    "Thank you for that.",
-    "That's helpful, thanks.",
+    'Got it.',
+    'Understood.',
+    'Makes sense.',
+    'Okay.',
+    'Right.',
   ],
   gentle_probe: [
     "If you're open to it, could you tell me a bit more about that?",
@@ -97,7 +110,7 @@ export function buildResponseMessage(
   if (!nextQuestion) {
     // Survey complete
     return {
-      message: "Thank you so much for taking the time to share your thoughts. 🙏 Your responses have been recorded.",
+      message: "All done! Your responses have been recorded. 🎉",
       updatedHistory,
     }
   }
@@ -111,8 +124,11 @@ export function buildResponseMessage(
     }
   }
 
-  // Combine response with next question
-  const message = `${response}\n\n${questionText}`
+  // Add random transition for variety
+  const transition = getRandomTransition()
+
+  // Combine response with transition and next question
+  const message = `${response}${transition ? '\n\n' + transition : '\n\n'}${questionText}`
 
   return {
     message,

@@ -1,15 +1,14 @@
 /**
- * Survey Engine - Posture-Aware State Machine
+ * Survey Engine - AI-Driven Probing
  * 
- * Orchestrates the survey flow with posture-aware probing:
+ * Orchestrates the survey flow with AI-driven probing:
  * 1. Receive answer
- * 2. Classify posture (rule-based first, then AI)
- * 3. Select response strategy
- * 4. Generate response and decide next action
+ * 2. AI decides whether to probe and crafts contextual follow-up
+ * 3. Generate response and decide next action
  */
 
-import { classifyPosture, STRATEGY_ADVANCES, type PostureClassificationResult } from './postureClassifier'
-import { buildResponseMessage, buildProbeMessage, type ResponseHistory } from './responseTemplates'
+import { generateAIProbe, buildAcknowledgmentMessage } from './aiProber'
+import type { ResponseHistory } from './responseTemplates'
 
 export interface QuestionContext {
   questionId: string
@@ -119,7 +118,7 @@ export function getNextQuestion(
 }
 
 /**
- * Process a user answer through the posture classification pipeline
+ * Process a user answer through the AI probing pipeline
  */
 export async function processAnswer(
   answer: string,
@@ -128,135 +127,69 @@ export async function processAnswer(
   questions: QuestionContext[],
   config: SurveyEngineConfig
 ): Promise<ProcessResult> {
-  let aiWasCalled = false
   let { responseHistory, probeCount, aiCallCount, answeredQuestions } = state
 
-  // Max probes check - force advance
-  if (probeCount >= config.maxProbesPerQuestion) {
-    const updatedAnswers = updateAnswer(answeredQuestions, currentQuestion, answer)
-    const { question: nextQuestion, skippedQuestions } = getNextQuestion(
-      questions,
-      updatedAnswers,
-      currentQuestion.questionId
-    )
-    
-    const allAnswers = [...updatedAnswers, ...skippedQuestions]
-    const { message, updatedHistory } = buildResponseMessage(
-      'acknowledge_and_advance',
-      nextQuestion,
-      responseHistory
-    )
+  // Use AI prober to decide whether to probe and craft the message
+  const probeDecision = await generateAIProbe({
+    question: currentQuestion.text,
+    answer,
+    questionCategory: currentQuestion.category,
+    probeCount,
+    maxProbes: config.maxProbesPerQuestion,
+    apiKey: config.apiKey,
+  })
 
+  const aiWasCalled = probeDecision.reason !== 'profiling' && 
+                      probeDecision.reason !== 'max_probes' && 
+                      probeDecision.reason !== 'user_done'
+
+  if (probeDecision.shouldProbe && probeDecision.probeMessage) {
+    // Probe - stay on current question with AI-crafted message
     return {
-      message,
-      nextQuestionId: nextQuestion?.questionId || null,
-      isComplete: !nextQuestion,
-      updatedState: {
-        ...state,
-        currentQuestionId: nextQuestion?.questionId || null,
-        answeredQuestions: allAnswers,
-        responseHistory: updatedHistory,
-        probeCount: 0,
-        isComplete: !nextQuestion,
-      },
-      aiWasCalled,
-      posture: 'max_probes_reached',
-      strategy: 'acknowledge_and_advance',
-    }
-  }
-
-  // Classify the answer posture
-  const classification: PostureClassificationResult | null = await classifyPosture(
-    {
-      question: currentQuestion.text,
-      answer,
-      probeCount,
-    },
-    config.apiKey
-  )
-
-  if (!classification) {
-    // AI failed - default to advance
-    const updatedAnswers = updateAnswer(answeredQuestions, currentQuestion, answer)
-    const { question: nextQuestion, skippedQuestions } = getNextQuestion(
-      questions,
-      updatedAnswers,
-      currentQuestion.questionId
-    )
-    
-    const allAnswers = [...updatedAnswers, ...skippedQuestions]
-    
-    return {
-      message: `Thank you for sharing.\n\n${nextQuestion?.text || 'Thank you for completing this interview!'}`,
-      nextQuestionId: nextQuestion?.questionId || null,
-      isComplete: !nextQuestion,
-      updatedState: {
-        ...state,
-        currentQuestionId: nextQuestion?.questionId || null,
-        answeredQuestions: allAnswers,
-        probeCount: 0,
-        isComplete: !nextQuestion,
-      },
-      aiWasCalled: true,
-    }
-  }
-
-  // Check if AI was used (classification came from AI, not rules)
-  // The postureClassifier uses rules first, then AI as fallback
-  
-  const { posture, strategy, shouldAdvance } = classification
-
-  if (shouldAdvance) {
-    // Accept answer and move to next question
-    const updatedAnswers = updateAnswer(answeredQuestions, currentQuestion, answer)
-    const { question: nextQuestion, skippedQuestions } = getNextQuestion(
-      questions,
-      updatedAnswers,
-      currentQuestion.questionId
-    )
-    
-    const allAnswers = [...updatedAnswers, ...skippedQuestions]
-    const { message, updatedHistory } = buildResponseMessage(
-      strategy,
-      nextQuestion,
-      responseHistory
-    )
-
-    return {
-      message,
-      nextQuestionId: nextQuestion?.questionId || null,
-      isComplete: !nextQuestion,
-      updatedState: {
-        ...state,
-        currentQuestionId: nextQuestion?.questionId || null,
-        answeredQuestions: allAnswers,
-        responseHistory: updatedHistory,
-        probeCount: 0,
-        isComplete: !nextQuestion,
-      },
-      aiWasCalled,
-      posture,
-      strategy,
-    }
-  } else {
-    // Probe - stay on current question
-    const { message, updatedHistory } = buildProbeMessage(strategy, responseHistory)
-
-    return {
-      message,
+      message: probeDecision.probeMessage,
       nextQuestionId: currentQuestion.questionId,
       isComplete: false,
       updatedState: {
         ...state,
-        responseHistory: updatedHistory,
         probeCount: probeCount + 1,
+        aiCallCount: aiWasCalled ? aiCallCount + 1 : aiCallCount,
       },
       aiWasCalled,
-      posture,
-      strategy,
+      posture: probeDecision.reason,
+      strategy: 'ai_probe',
     }
   }
+
+  // Accept answer and move to next question
+  const updatedAnswers = updateAnswer(answeredQuestions, currentQuestion, answer)
+  const { question: nextQuestion, skippedQuestions } = getNextQuestion(
+    questions,
+    updatedAnswers,
+    currentQuestion.questionId
+  )
+  
+  const allAnswers = [...updatedAnswers, ...skippedQuestions]
+  const message = buildAcknowledgmentMessage(nextQuestion?.text || null)
+
+  return {
+    message,
+    nextQuestionId: nextQuestion?.questionId || null,
+    isComplete: !nextQuestion,
+    updatedState: {
+      ...state,
+      currentQuestionId: nextQuestion?.questionId || null,
+      answeredQuestions: allAnswers,
+      responseHistory,
+      probeCount: 0,
+      aiCallCount: aiWasCalled ? aiCallCount + 1 : aiCallCount,
+      isComplete: !nextQuestion,
+    },
+    aiWasCalled,
+    posture: probeDecision.reason,
+    strategy: 'acknowledge_and_advance',
+  }
 }
+
 
 /**
  * Update or add an answer in the answered questions array

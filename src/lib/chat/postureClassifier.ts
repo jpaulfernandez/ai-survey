@@ -55,6 +55,7 @@ export interface PostureClassificationInput {
   question: string
   answer: string
   probeCount: number
+  questionCategory?: 'profiling' | 'open_ended' | 'scale'
 }
 
 export interface PostureClassificationResult {
@@ -104,7 +105,7 @@ export async function classifyPosture(
 
   try {
     const genAI = new GoogleGenerativeAI(apiKey)
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' })
+    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' })
 
     const prompt = CLASSIFICATION_PROMPT
       .replace('{question}', input.question)
@@ -148,6 +149,16 @@ export async function classifyPosture(
 function classifyPostureByRules(input: PostureClassificationInput): PostureClassificationResult | null {
   const answer = input.answer.trim().toLowerCase()
   const wordCount = answer.split(/\s+/).filter(Boolean).length
+
+  // PROFILING questions: Auto-accept any non-empty answer (1+ words)
+  // These are demographic/factual questions that don't need probing
+  if (input.questionCategory === 'profiling' && wordCount >= 1) {
+    return {
+      posture: 'sufficient',
+      strategy: 'acknowledge_and_advance',
+      shouldAdvance: true,
+    }
+  }
 
   // Explicit boundary patterns
   const boundaryPatterns = [
